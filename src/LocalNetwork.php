@@ -28,6 +28,8 @@ final readonly class LocalNetwork
 
     private Ingress $ingress;
 
+    private bool $wsl;
+
     public function __construct(
         ?Project $project = null,
         ?Ingress $ingress = null,
@@ -35,9 +37,23 @@ final readonly class LocalNetwork
         private ?string $hostName = null,
         private ?string $ipAddress = null,
         private string $osFamily = PHP_OS_FAMILY,
+        ?bool $wsl = null,
     ) {
         $this->project = $project ?? CurrentProject::get();
         $this->ingress = $ingress ?? new Ingress;
+        $this->wsl = $wsl ?? ($osFamily === 'Linux' && self::isWsl(
+            (string) @file_get_contents('/proc/version'),
+            getenv('WSL_DISTRO_NAME') ?: null,
+            file_exists('/.dockerenv') || file_exists('/run/.containerenv'),
+        ));
+    }
+
+    /**
+     * A container on Docker Desktop for Windows runs the kernel of WSL without being a WSL distribution.
+     */
+    public static function isWsl(string $kernelVersion, ?string $distroName, bool $inContainer): bool
+    {
+        return ($distroName !== null && $distroName !== '') || (! $inContainer && stripos($kernelVersion, 'microsoft') !== false);
     }
 
     /**
@@ -52,7 +68,11 @@ final readonly class LocalNetwork
         $name = $this->probe($this->buildHostNameCommand());
 
         if ($name === '') {
-            throw new RuntimeException(sprintf('Unable to read the name of this workstation on the local network: "%s" printed nothing.', implode(' ', $this->buildHostNameCommand())));
+            throw new RuntimeException(sprintf(
+                'Unable to read the name of this workstation on the local network: "%s" printed nothing.%s',
+                implode(' ', $this->buildHostNameCommand()),
+                $this->wsl ? ' Under WSL, the name and address of Windows are read through its own commands: turn the Windows interop on (enabled and appendWindowsPath under [interop] in /etc/wsl.conf), then run "wsl --shutdown" from Windows.' : '',
+            ));
         }
 
         return self::bonjourName($name);
@@ -71,15 +91,77 @@ final readonly class LocalNetwork
             return $this->ipAddress === '' ? null : $this->ipAddress;
         }
 
-        foreach ($this->buildIpAddressCommands() as $command) {
-            $address = $this->probe($command);
+        return $this->firstIpv4($this->buildIpAddressCommands());
+    }
 
-            if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
-                return $address;
-            }
+    /**
+     * Windows commands end their lines with \r\n.
+     */
+    public static function ipv4From(string $output): ?string
+    {
+        $address = trim(explode("\n", trim($output))[0]);
+
+        return filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false ? $address : null;
+    }
+
+    /**
+     * In mirrored networking mode, WSL has the addresses of Windows; in NAT mode, those of its virtual machine, which no device of the local network reaches.
+     */
+    public static function wslNetworkAdvice(?string $windowsAddress, ?string $wslAddress, string $server, string $alternative): ?string
+    {
+        if ($windowsAddress === null) {
+            return sprintf(
+                'Unable to read the address of Windows from WSL through "powershell.exe", and %s needs it: check that Windows has an IPv4 default route and that the Windows interop is on (enabled and appendWindowsPath under [interop] in /etc/wsl.conf).',
+                $server,
+            );
         }
 
-        return null;
+        if ($windowsAddress === $wslAddress) {
+            return null;
+        }
+
+        return sprintf(
+            'WSL does not share the network of Windows: its default route leaves by %s, that of Windows by %s. %s listens inside the WSL virtual machine, which no device of the local network reaches: set networkingMode=mirrored under [wsl2] in %%UserProfile%%\\.wslconfig and run "wsl --shutdown" from Windows, or %s.',
+            $wslAddress ?? 'no address',
+            $windowsAddress,
+            ucfirst($server),
+            $alternative,
+        );
+    }
+
+    public static function isDockerDesktop(string $operatingSystem): bool
+    {
+        return str_contains($operatingSystem, 'Docker Desktop');
+    }
+
+    public function windowsFirewallAdvice(int $port): string
+    {
+        return sprintf(
+            'If the devices cannot connect, let port %1$d in from the local subnet, whatever the profile Windows gave the network, from a PowerShell run as administrator: New-NetFirewallRule -DisplayName "local network %1$d" -Direction Inbound -Protocol TCP -LocalPort %1$d -RemoteAddress LocalSubnet -Action Allow',
+            $port,
+        );
+    }
+
+    /**
+     * Traefik keeps the first default certificate it reads in its dynamic directory: one set by a project's own file must stay its own.
+     *
+     * @return list<string>
+     */
+    public function foreignDefaultCertificateFiles(): array
+    {
+        $files = glob($this->ingress->dynamicDirectory().'/*') ?: [];
+
+        return array_values(array_filter(
+            $files,
+            static fn (string $file): bool => is_file($file)
+                && ! str_ends_with($file, self::LanSuffix.'.yaml')
+                && self::setsDefaultCertificate((string) @file_get_contents($file)),
+        ));
+    }
+
+    public static function setsDefaultCertificate(string $dynamicConfig): bool
+    {
+        return preg_match('/default(Certificate|GeneratedCert)\b/i', $dynamicConfig) === 1;
     }
 
     /**
@@ -99,11 +181,16 @@ final readonly class LocalNetwork
      */
     public function buildHostNameCommand(): array
     {
-        return $this->osFamily === 'Darwin' ? ['scutil', '--get', 'LocalHostName'] : ['hostname', '-s'];
+        return match (true) {
+            $this->osFamily === 'Darwin' => ['scutil', '--get', 'LocalHostName'],
+            $this->wsl => ['hostname.exe'],
+            default => ['hostname', '-s'],
+        };
     }
 
     /**
      * The address of the interface the default route leaves by, the one the other devices reach; then the usual interfaces, in case there is no default route.
+     * Under WSL, the route of Windows, through PowerShell objects rather than the output of ipconfig.exe, which Windows translates.
      *
      * @return list<list<string>>
      */
@@ -117,10 +204,13 @@ final readonly class LocalNetwork
             ];
         }
 
-        return [
-            ['sh', '-c', 'ip -4 route get 1.1.1.1 2>/dev/null | awk \'{ for (i = 1; i <= NF; i++) if ($i == "src") print $(i + 1) }\''],
-            ['sh', '-c', 'hostname -I | cut -d " " -f 1'],
-        ];
+        if ($this->wsl) {
+            return [
+                ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', 'Find-NetRoute -RemoteIPAddress 1.1.1.1 | Where-Object IPAddress | Select-Object -First 1 -ExpandProperty IPAddress'],
+            ];
+        }
+
+        return $this->buildLinuxIpAddressCommands();
     }
 
     public function certificateFile(): string
@@ -168,15 +258,16 @@ final readonly class LocalNetwork
     /**
      * Issues a fresh certificate on every start: the address changes with the network, the mkcert authority does not.
      *
+     * @param  non-empty-list<string>|null  $names
      * @return non-empty-list<string>
      */
-    public function issueCertificate(): array
+    public function issueCertificate(?array $names = null): array
     {
         $this->ensureBinary('mkcert', sprintf('mkcert is missing: run "%s" first, it installs mkcert and its authority.', $this->project->task($this->project->tasks->tls)));
         $this->ensureBinary('openssl', 'openssl is missing: it converts the certificate to the p12 the Symfony CLI reads.');
         $this->ingress->ensureDataDirectories();
 
-        $names = $this->names();
+        $names ??= $this->names();
 
         foreach ($this->buildCertificateCommands($names) as $command) {
             run($command, context()->withQuiet());
@@ -204,6 +295,12 @@ final readonly class LocalNetwork
     {
         $this->ensureBinary('symfony', 'The Symfony CLI is missing: install it (https://symfony.com/download), or serve through the ingress instead.');
 
+        $names = $this->names();
+
+        if ($this->wsl) {
+            $this->ensureReachableFromWsl($names, 'the Symfony CLI server', 'serve through the ingress instead, whose port Docker Desktop publishes on Windows');
+        }
+
         $runningPort = $this->runningSymfonyServerPort($this->symfonyServerStatus());
 
         if ($runningPort !== null) {
@@ -211,7 +308,7 @@ final readonly class LocalNetwork
             $this->stopSymfonyServer();
         }
 
-        $names = $this->issueCertificate();
+        $this->issueCertificate($names);
         run($this->buildSymfonyServerCommand($port));
         Shell::writeFile($this->symfonyPortFile(), $port.PHP_EOL);
 
@@ -248,14 +345,17 @@ final readonly class LocalNetwork
 
     /**
      * The route and certificate Traefik reads from its dynamic directory: the names on the local network entrypoint alone, forwarded to the project's own service.
+     * A browser sends no server name to an address: only the default certificate reaches it.
      *
      * @param  non-empty-list<string>  $names
      */
-    public function buildTraefikConfig(string $service, array $names): string
+    public function buildTraefikConfig(string $service, array $names, bool $defaultCertificate = true): string
     {
         $router = $this->slug().self::LanSuffix;
         $rule = implode(' || ', array_map(static fn (string $name): string => 'Host(`'.$name.'`)', $names));
         $reference = str_contains($service, '@') ? $service : $service.'@docker';
+        $certFile = '/etc/traefik/certs/'.basename($this->certificateFile());
+        $keyFile = '/etc/traefik/certs/'.basename($this->keyFile());
 
         return "http:\n"
             ."  routers:\n"
@@ -265,8 +365,13 @@ final readonly class LocalNetwork
             ."      service: {$reference}\n"
             ."tls:\n"
             ."  certificates:\n"
-            .'    - certFile: /etc/traefik/certs/'.basename($this->certificateFile())."\n"
-            .'      keyFile: /etc/traefik/certs/'.basename($this->keyFile())."\n";
+            ."    - certFile: {$certFile}\n"
+            ."      keyFile: {$keyFile}\n"
+            .($defaultCertificate ? "  stores:\n"
+                ."    default:\n"
+                ."      defaultCertificate:\n"
+                ."        certFile: {$certFile}\n"
+                ."        keyFile: {$keyFile}\n" : '');
     }
 
     public function startTraefik(): void
@@ -276,7 +381,14 @@ final readonly class LocalNetwork
         }
 
         $service = $this->routedService($this->routing->runningContainers()) ?? throw new RuntimeException($this->missingServiceAdvice());
-        $names = $this->issueCertificate();
+        $names = $this->names();
+
+        if ($this->wsl && ! self::isDockerDesktop($this->probe(['docker', 'info', '--format', '{{.OperatingSystem}}']))) {
+            $this->ensureReachableFromWsl($names, 'the Docker engine', 'run Docker Desktop, which publishes the ports of the ingress on Windows');
+        }
+
+        $foreignDefaults = $this->foreignDefaultCertificateFiles();
+        $this->issueCertificate($names);
 
         // The ingress is recreated before the route is written: a recreate that fails leaves nothing behind.
         if (! $this->ingress->runsOpenToLocalNetwork()) {
@@ -284,10 +396,17 @@ final readonly class LocalNetwork
             $this->ingress->openToLocalNetwork()->restart();
         }
 
-        Shell::writeFile($this->dynamicFile(), $this->buildTraefikConfig($service, $names));
+        Shell::writeFile($this->dynamicFile(), $this->buildTraefikConfig($service, $names, $foreignDefaults === []));
 
-        $this->showAccess('The local ingress', $names, Ingress::LanHttpsPort);
-        io()->writeln('Through the ingress, use the name rather than the address: without a server name, Traefik answers with its default certificate.');
+        $this->showAccess('The local ingress', $foreignDefaults === [] ? $names : [$names[0]], Ingress::LanHttpsPort);
+
+        if ($foreignDefaults !== []) {
+            io()->warning($this->foreignDefaultAdvice($foreignDefaults));
+        }
+
+        if ($this->wsl) {
+            io()->writeln($this->windowsFirewallAdvice(Ingress::LanHttpsPort));
+        }
     }
 
     public function stop(): void
@@ -362,46 +481,66 @@ final readonly class LocalNetwork
 
     /**
      * Reads the certificate as text: `x509 -ext` would be shorter, but LibreSSL, the openssl of macOS, does not have it.
+     * Without a server name, openssl sends none to an address, as a browser does: LibreSSL has no `-noservername` to ask for it.
      *
      * @return list<string>
      */
-    public function buildCheckCommand(string $address, int $port, string $serverName): array
+    public function buildCheckCommand(string $address, int $port, ?string $serverName): array
     {
         return ['sh', '-c', sprintf(
-            'openssl s_client -connect %s:%d -servername %s </dev/null 2>/dev/null | openssl x509 -noout -issuer -text',
+            'openssl s_client -connect %s:%d%s </dev/null 2>/dev/null | openssl x509 -noout -issuer -text',
             $address,
             $port,
-            escapeshellarg($serverName),
+            $serverName === null ? '' : ' -servername '.escapeshellarg($serverName),
         )];
     }
 
     /**
-     * Checks that the certificate served on the port covers the workstation's names, through the address when it is known.
+     * A browser sends no server name to an address: the address is also probed without one.
+     *
+     * @param  non-empty-list<string>  $names
+     * @return non-empty-list<array{address: string, serverName: ?string, names: non-empty-list<string>}>
      */
+    public static function checkProbes(array $names): array
+    {
+        if (! isset($names[1])) {
+            return [['address' => Ingress::Loopback, 'serverName' => $names[0], 'names' => $names]];
+        }
+
+        return [
+            ['address' => $names[1], 'serverName' => $names[0], 'names' => $names],
+            ['address' => $names[1], 'serverName' => null, 'names' => [$names[1]]],
+        ];
+    }
+
     public function check(int $port): int
     {
         $this->ensureBinary('openssl', 'openssl is missing: it reads the certificate the server sends.');
 
         $names = $this->names();
-        $address = $names[1] ?? Ingress::Loopback;
-        $process = run($this->buildCheckCommand($address, $port, $names[0]), context()->withAllowFailure()->withQuiet());
-        $output = trim($process->getOutput());
 
-        if (($process->getExitCode() ?? 1) !== 0 || $output === '') {
-            $error = trim($process->getErrorOutput());
-            io()->error(sprintf('Nothing answers over TLS on %s:%d: start the local network access first.%s', $address, $port, $error === '' ? '' : PHP_EOL.$error));
+        foreach (self::checkProbes($names) as $probe) {
+            $certificate = $this->servedCertificate($probe['address'], $port, $probe['serverName']);
 
-            return 1;
+            if ($certificate === null) {
+                return 1;
+            }
+
+            $missing = self::namesMissingFrom($certificate, $probe['names']);
+
+            if ($probe['serverName'] !== null || $missing !== []) {
+                io()->writeln(self::certificateSummary($certificate));
+            }
+
+            if ($missing !== []) {
+                io()->error($probe['serverName'] === null ? $this->addressCertificateAdvice($port, $probe['address']) : sprintf('The certificate served on port %d does not cover %s: start again, a fresh certificate is issued each time.', $port, implode(', ', $missing)));
+
+                return 1;
+            }
         }
 
-        io()->writeln(self::certificateSummary($output));
-
-        $missing = self::namesMissingFrom($output, $names);
-
-        if ($missing !== []) {
-            io()->error(sprintf('The certificate served on port %d does not cover %s: start again, a fresh certificate is issued each time.', $port, implode(', ', $missing)));
-
-            return 1;
+        if ($this->wsl) {
+            io()->writeln('Under WSL, this check reaches Windows from the WSL virtual machine: it proves the certificate, not that the firewall of Windows lets the devices of the local network in.');
         }
 
         io()->success(sprintf('The certificate served on port %d covers %s.', $port, implode(' and ', $names)));
@@ -495,6 +634,56 @@ final readonly class LocalNetwork
         io()->warning('Every device on the local network reaches it: stop it once done.');
     }
 
+    /**
+     * @param  non-empty-list<string>  $names
+     */
+    private function ensureReachableFromWsl(array $names, string $server, string $alternative): void
+    {
+        $advice = self::wslNetworkAdvice($names[1] ?? null, $this->firstIpv4($this->buildLinuxIpAddressCommands()), $server, $alternative);
+
+        if ($advice !== null) {
+            throw new RuntimeException($advice);
+        }
+    }
+
+    /**
+     * @param  non-empty-list<string>  $files
+     */
+    private function foreignDefaultAdvice(array $files): string
+    {
+        return sprintf(
+            '%s already sets the default certificate of the ingress, the one a browser gets when it opens the address: use the name, or move that default certificate out of the dynamic directory and start again.',
+            implode(', ', $files),
+        );
+    }
+
+    private function addressCertificateAdvice(int $port, string $address): string
+    {
+        $foreignDefaults = $this->foreignDefaultCertificateFiles();
+
+        return sprintf(
+            'Opened by its address, port %d serves a certificate that does not cover %s: a browser sends no server name to an address, so the server answers with its default certificate. %s',
+            $port,
+            $address,
+            $foreignDefaults === [] ? 'Start again: the route written on start makes the local network certificate the default one.' : $this->foreignDefaultAdvice($foreignDefaults),
+        );
+    }
+
+    private function servedCertificate(string $address, int $port, ?string $serverName): ?string
+    {
+        $process = run($this->buildCheckCommand($address, $port, $serverName), context()->withAllowFailure()->withQuiet());
+        $output = trim($process->getOutput());
+
+        if (($process->getExitCode() ?? 1) !== 0 || $output === '') {
+            $error = trim($process->getErrorOutput());
+            io()->error(sprintf('Nothing answers over TLS on %s:%d: start the local network access first.%s', $address, $port, $error === '' ? '' : PHP_EOL.$error));
+
+            return null;
+        }
+
+        return $output;
+    }
+
     private function stopSymfonyServer(): void
     {
         run(['symfony', 'server:stop'], context()->withQuiet());
@@ -539,6 +728,33 @@ final readonly class LocalNetwork
     private function slug(): string
     {
         return (string) preg_replace('/[^a-z0-9]+/', '-', strtolower($this->project->domain));
+    }
+
+    /**
+     * @return list<list<string>>
+     */
+    private function buildLinuxIpAddressCommands(): array
+    {
+        return [
+            ['sh', '-c', 'ip -4 route get 1.1.1.1 2>/dev/null | awk \'{ for (i = 1; i <= NF; i++) if ($i == "src") print $(i + 1) }\''],
+            ['sh', '-c', 'hostname -I | cut -d " " -f 1'],
+        ];
+    }
+
+    /**
+     * @param  list<list<string>>  $commands
+     */
+    private function firstIpv4(array $commands): ?string
+    {
+        foreach ($commands as $command) {
+            $address = self::ipv4From($this->probe($command));
+
+            if ($address !== null) {
+                return $address;
+            }
+        }
+
+        return null;
     }
 
     /**

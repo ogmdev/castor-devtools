@@ -9,9 +9,9 @@ use Symfony\Component\Yaml\Yaml;
 /**
  * @param  array<string, mixed>  $overrides
  */
-function localNetwork(array $overrides = [], ?string $ipAddress = '192.168.1.20', string $osFamily = 'Darwin'): LocalNetwork
+function localNetwork(array $overrides = [], ?string $ipAddress = '192.168.1.20', string $osFamily = 'Darwin', bool $wsl = false): LocalNetwork
 {
-    return new LocalNetwork(sampleProject($overrides), new Ingress('traefik:v3.6', '/data'), hostName: 'dev-mac.local', ipAddress: $ipAddress, osFamily: $osFamily);
+    return new LocalNetwork(sampleProject($overrides), new Ingress('traefik:v3.6', '/data'), hostName: 'dev-mac.local', ipAddress: $ipAddress, osFamily: $osFamily, wsl: $wsl);
 }
 
 /**
@@ -41,6 +41,43 @@ test('the name comes from scutil on macOS and hostname elsewhere, the address fr
         ->and(localNetwork(osFamily: 'Linux')->buildHostNameCommand())->toBe(['hostname', '-s'])
         ->and($linuxCommands[0][2])->toContain('ip -4 route get', 'src')
         ->and($linuxCommands[1])->toBe(['sh', '-c', 'hostname -I | cut -d " " -f 1']);
+});
+
+test('under wsl, the name and address are those of windows, where docker desktop publishes the ingress, rather than those of the wsl virtual machine', function (): void {
+    $wsl2 = 'Linux version 5.15.167.4-microsoft-standard-WSL2 (root@f9c826d3017f) (gcc (GCC) 11.2.0, GNU ld (GNU Binutils) 2.37) #1 SMP Tue Nov 5 00:21:55 UTC 2024';
+    $wsl1 = 'Linux version 4.4.0-19041-Microsoft (Microsoft@Microsoft.com) (gcc version 5.4.0 (GCC) ) #1237-Microsoft Sat Sep 11 14:32:00 PST 2021';
+    $ubuntu = 'Linux version 6.8.0-48-generic (buildd@lcy02-amd64-010) (x86_64-linux-gnu-gcc-13 (Ubuntu 13.2.0-23ubuntu4) 13.2.0, GNU ld (GNU Binutils for Ubuntu) 2.42) #48-Ubuntu SMP PREEMPT_DYNAMIC Fri Sep 27 14:04:52 UTC 2024';
+    $wsl = localNetwork(osFamily: 'Linux', wsl: true);
+
+    expect(LocalNetwork::isWsl($wsl2, null, false))->toBeTrue()
+        ->and(LocalNetwork::isWsl($wsl1, null, false))->toBeTrue()
+        ->and(LocalNetwork::isWsl($ubuntu, 'Ubuntu-24.04', false))->toBeTrue()
+        ->and(LocalNetwork::isWsl($wsl2, null, true))->toBeFalse()
+        ->and(LocalNetwork::isWsl($ubuntu, null, false))->toBeFalse()
+        ->and(LocalNetwork::isWsl('', '', false))->toBeFalse()
+        ->and($wsl->buildHostNameCommand())->toBe(['hostname.exe'])
+        ->and($wsl->buildIpAddressCommands())->toBe([['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', 'Find-NetRoute -RemoteIPAddress 1.1.1.1 | Where-Object IPAddress | Select-Object -First 1 -ExpandProperty IPAddress']])
+        ->and(LocalNetwork::bonjourName("DESKTOP-4F2K9QZ\r\n"))->toBe('desktop-4f2k9qz.local')
+        ->and(LocalNetwork::ipv4From("192.168.1.43\r\n"))->toBe('192.168.1.43')
+        ->and(LocalNetwork::ipv4From("192.168.1.43\r\n10.8.0.2\r\n"))->toBe('192.168.1.43')
+        ->and(LocalNetwork::ipv4From('fe80::1c2a:3bff:fe4d:5e6f'))->toBeNull()
+        ->and(LocalNetwork::ipv4From("Find-NetRoute : No matching MSFT_NetRoute objects found\r\n"))->toBeNull()
+        ->and(LocalNetwork::ipv4From(''))->toBeNull()
+        ->and($wsl->windowsFirewallAdvice(Ingress::LanHttpsPort))->toContain('New-NetFirewallRule', '-LocalPort 8444', '-RemoteAddress LocalSubnet')
+        ->and($wsl->windowsFirewallAdvice(Ingress::LanHttpsPort))->not->toContain('-Profile');
+});
+
+test('under wsl, a server listening inside the virtual machine is refused unless wsl shares the network of windows, and the reason tells an unreadable windows address from nat mode', function (): void {
+    $unread = LocalNetwork::wslNetworkAdvice(null, '172.24.208.5', 'the Symfony CLI server', 'serve through the ingress instead');
+    $nat = LocalNetwork::wslNetworkAdvice('192.168.1.43', '172.24.208.5', 'the Symfony CLI server', 'serve through the ingress instead');
+
+    expect(LocalNetwork::wslNetworkAdvice('192.168.1.43', '192.168.1.43', 'the Symfony CLI server', 'serve through the ingress instead'))->toBeNull()
+        ->and($unread)->toContain('powershell.exe', '[interop]')
+        ->and($unread)->not->toContain('networkingMode')
+        ->and($nat)->toContain('172.24.208.5', '192.168.1.43', 'networkingMode=mirrored', '%UserProfile%\\.wslconfig', 'serve through the ingress instead')
+        ->and(LocalNetwork::wslNetworkAdvice('192.168.1.43', null, 'the Docker engine', 'run Docker Desktop'))->toContain('no address')
+        ->and(LocalNetwork::isDockerDesktop('Docker Desktop'))->toBeTrue()
+        ->and(LocalNetwork::isDockerDesktop('Ubuntu 24.04.1 LTS'))->toBeFalse();
 });
 
 test('the certificate lives with the ingress certificates, named after the domain, as pem files for traefik and a p12 without password for the symfony cli', function (): void {
@@ -85,7 +122,7 @@ test('the symfony cli server started for the local network is told apart by the 
     }
 });
 
-test('the traefik route forwards the workstation names to the project service on the local network entrypoint alone, with the certificate', function (): void {
+test('the traefik route forwards the workstation names to the project service on the local network entrypoint alone, with the certificate, also the default one for a browser that opens the address without a server name', function (): void {
     $config = Yaml::parse(localNetwork()->buildTraefikConfig('acme-app', ['dev-mac.local', '192.168.1.20']));
     $elsewhere = Yaml::parse(localNetwork()->buildTraefikConfig('acme-app@file', ['dev-mac.local']));
 
@@ -98,7 +135,28 @@ test('the traefik route forwards the workstation names to the project service on
             'certFile' => '/etc/traefik/certs/acme.localhost-lan.pem',
             'keyFile' => '/etc/traefik/certs/acme.localhost-lan.key.pem',
         ]])
-        ->and($elsewhere['http']['routers']['acme-localhost-lan']['service'])->toBe('acme-app@file');
+        ->and($config['tls']['stores'])->toBe(['default' => ['defaultCertificate' => [
+            'certFile' => '/etc/traefik/certs/acme.localhost-lan.pem',
+            'keyFile' => '/etc/traefik/certs/acme.localhost-lan.key.pem',
+        ]]])
+        ->and($elsewhere['http']['routers']['acme-localhost-lan']['service'])->toBe('acme-app@file')
+        ->and(Yaml::parse(localNetwork()->buildTraefikConfig('acme-app', ['dev-mac.local'], false))['tls'])->not->toHaveKey('stores');
+});
+
+test('a default certificate another file of the dynamic directory sets is left in place, since traefik keeps the first one it reads, while the local network routes of other projects are not counted', function (): void {
+    $dataDirectory = temporaryDirectory('castor-devtools-lan');
+    $network = new LocalNetwork(sampleProject(), new Ingress('traefik:v3.6', $dataDirectory), hostName: 'dev-mac.local', ipAddress: '192.168.1.20', wsl: false);
+    mkdir($dataDirectory.'/dynamic');
+    file_put_contents($dataDirectory.'/dynamic/acme.localhost-tls.yaml', "tls:\n  certificates:\n    - certFile: /etc/traefik/certs/acme.pem\n");
+    file_put_contents($dataDirectory.'/dynamic/other.localhost-lan.yaml', $network->buildTraefikConfig('other-app', ['dev-mac.local']));
+
+    expect($network->foreignDefaultCertificateFiles())->toBe([]);
+
+    file_put_contents($dataDirectory.'/dynamic/wildcard.toml', "[tls.stores.default.defaultCertificate]\ncertFile = \"/etc/traefik/certs/wildcard.pem\"\n");
+
+    expect($network->foreignDefaultCertificateFiles())->toBe([$dataDirectory.'/dynamic/wildcard.toml'])
+        ->and(LocalNetwork::setsDefaultCertificate("tls:\n  stores:\n    default:\n      defaultGeneratedCert:\n        resolver: acme\n"))->toBeTrue()
+        ->and(LocalNetwork::setsDefaultCertificate("tls:\n  certificates: []\n"))->toBeFalse();
 });
 
 test('the routed service is the one the project labels on a router of its first subdomain, explicitly or by the router name, on a container the ingress routes', function (): void {
@@ -141,10 +199,16 @@ test('the routed service is the one the project labels on a router of its first 
         ->and($network->missingServiceAdvice())->toContain('app.acme.localhost', 'traefik.http.services.<router>.loadbalancer.server.port', Ingress::EnableLabel);
 });
 
-test('the check reads the served certificate as text through the address with the bonjour name as server name, sums it up, and spots the names it misses', function (): void {
+test('the check reads the served certificate as text through the address, with the bonjour name as server name then with none as a browser opening the address, sums it up, and spots the names it misses', function (): void {
     $certificate = "issuer=O=mkcert development CA\nCertificate:\n    Data:\n        X509v3 extensions:\n            X509v3 Subject Alternative Name: \n                DNS:dev-mac.local, IP Address:192.168.1.20\n            X509v3 Basic Constraints:";
 
     expect(localNetwork()->buildCheckCommand('192.168.1.20', 8443, 'dev-mac.local'))->toBe(['sh', '-c', "openssl s_client -connect 192.168.1.20:8443 -servername 'dev-mac.local' </dev/null 2>/dev/null | openssl x509 -noout -issuer -text"])
+        ->and(localNetwork()->buildCheckCommand('192.168.1.20', 8443, null))->toBe(['sh', '-c', 'openssl s_client -connect 192.168.1.20:8443 </dev/null 2>/dev/null | openssl x509 -noout -issuer -text'])
+        ->and(LocalNetwork::checkProbes(['dev-mac.local', '192.168.1.20']))->toBe([
+            ['address' => '192.168.1.20', 'serverName' => 'dev-mac.local', 'names' => ['dev-mac.local', '192.168.1.20']],
+            ['address' => '192.168.1.20', 'serverName' => null, 'names' => ['192.168.1.20']],
+        ])
+        ->and(LocalNetwork::checkProbes(['dev-mac.local']))->toBe([['address' => Ingress::Loopback, 'serverName' => 'dev-mac.local', 'names' => ['dev-mac.local']]])
         ->and(LocalNetwork::certificateSummary($certificate))->toBe("issuer=O=mkcert development CA\nSubject Alternative Name: DNS:dev-mac.local, IP Address:192.168.1.20")
         ->and(LocalNetwork::namesMissingFrom($certificate, ['dev-mac.local', '192.168.1.20']))->toBe([])
         ->and(LocalNetwork::namesMissingFrom($certificate, ['dev-mac.local', '192.168.1.200']))->toBe(['192.168.1.200'])
