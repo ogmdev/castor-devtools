@@ -7,6 +7,7 @@ namespace Ogmdev\CastorDevtools;
 use RuntimeException;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 
+use function Castor\capture;
 use function Castor\context;
 use function Castor\exit_code;
 use function Castor\io;
@@ -104,9 +105,53 @@ final readonly class DockerCompose
 
     public function rebuildContainers(bool $noCache = false): void
     {
-        $this->pullImages();
+        $this->project->warnBeforeBuild();
+
+        $servicesToPull = $this->servicesWhoseImageIsNotBuilt(capture($this->buildConfigCommand()));
+
+        if ($servicesToPull !== []) {
+            run($this->buildPullServicesCommand($servicesToPull));
+        }
 
         run($this->buildRebuildImagesCommand($noCache));
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function servicesWhoseImageIsNotBuilt(string $composeConfigJson): array
+    {
+        $decoded = json_decode($composeConfigJson, true);
+        $services = is_array($decoded) && is_array($decoded['services'] ?? null) ? $decoded['services'] : [];
+
+        $builtImages = [];
+
+        foreach ($services as $service) {
+            if (is_array($service) && isset($service['build']) && is_string($service['image'] ?? null)) {
+                $builtImages[] = $this->imageWithDefaultTag($service['image']);
+            }
+        }
+
+        $servicesToPull = [];
+
+        foreach ($services as $name => $service) {
+            if (! is_string($name) || ! is_array($service) || isset($service['build']) || ! is_string($service['image'] ?? null)) {
+                continue;
+            }
+
+            if (! in_array($this->imageWithDefaultTag($service['image']), $builtImages, true)) {
+                $servicesToPull[] = $name;
+            }
+        }
+
+        return $servicesToPull;
+    }
+
+    private function imageWithDefaultTag(string $image): string
+    {
+        $lastPathSegment = substr($image, (int) strrpos($image, '/'));
+
+        return str_contains($lastPathSegment, ':') || str_contains($image, '@') ? $image : $image.':latest';
     }
 
     public function startProfiledService(string $profile, string $service): void
@@ -274,6 +319,23 @@ final readonly class DockerCompose
     public function buildPullImagesCommand(): array
     {
         return $this->buildComposeCommand(['pull']);
+    }
+
+    /**
+     * @param  list<string>  $services
+     * @return list<string>
+     */
+    public function buildPullServicesCommand(array $services): array
+    {
+        return $this->buildComposeCommand(['pull', ...$services]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function buildConfigCommand(): array
+    {
+        return $this->buildComposeCommand(['config', '--format', 'json']);
     }
 
     /**

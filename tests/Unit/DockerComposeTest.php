@@ -33,6 +33,20 @@ test('rebuild pulls base images and optionally skips the cache', function (): vo
         ->and(compose()->buildPullImagesCommand())->toBe(['docker', 'compose', 'pull']);
 });
 
+test('rebuild pulls only the images that no service builds, even when another service reuses a built one', function (): void {
+    $config = json_encode(['services' => [
+        'php' => ['image' => 'app-php-dev', 'build' => ['context' => '.']],
+        'worker' => ['image' => 'app-php-dev:latest'],
+        'scheduler' => ['image' => 'localhost:5000/app-php-dev'],
+        'database' => ['image' => 'postgres:16-alpine'],
+        'assets' => ['build' => ['context' => 'assets']],
+    ]], JSON_THROW_ON_ERROR);
+
+    expect(compose()->servicesWhoseImageIsNotBuilt($config))->toBe(['scheduler', 'database'])
+        ->and(compose()->buildConfigCommand())->toBe(['docker', 'compose', 'config', '--format', 'json'])
+        ->and(compose()->buildPullServicesCommand(['database']))->toBe(['docker', 'compose', 'pull', 'database']);
+});
+
 test('exec keeps the tty for shells and passes environment variables', function (): void {
     expect(compose()->buildExecCommand('php-app', ['zsh'], tty: true))->toBe(['docker', 'compose', 'exec', 'php-app', 'zsh'])
         ->and(compose()->buildExecCommand('php-app', ['php', '-v'], environment: ['XDEBUG_MODE' => 'off']))
