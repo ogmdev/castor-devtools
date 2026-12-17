@@ -36,12 +36,31 @@ test('a worktree under the main checkout drives the main stack from its own dire
 
 test('a worktree outside the main checkout is refused because the containers cannot see it', function (): void {
     expect(fn (): Checkout => Checkout::fromGitPaths('/home/dev/acme/.git', '/home/dev/acme/.git/worktrees/x', '/tmp/x'))
-        ->toThrow(RuntimeException::class, 'outside the main checkout');
+        ->toThrow(RuntimeException::class, 'outside the main checkout')
+        ->and(fn (): Checkout => Checkout::fromGitPaths('/home/dev/mono/.git', '/home/dev/mono/.git/worktrees/x', '/home/dev/mono/.claude/worktrees/x', 'app/'))
+        ->toThrow(RuntimeException::class, 'outside the main checkout /home/dev/mono/app');
 });
 
-test('the git paths command resolves absolute paths for the three checkout coordinates', function (): void {
+test('a project in a subdirectory of its repository is the main checkout, not the repository root', function (): void {
+    $checkout = Checkout::fromGitPaths('/home/dev/mono/.git', '/home/dev/mono/.git', '/home/dev/mono', 'app/');
+
+    expect($checkout->isWorktree())->toBeFalse()
+        ->and($checkout->mainDirectory)->toBe('/home/dev/mono/app')
+        ->and($checkout->composeOptions())->toBe([]);
+});
+
+test('a worktree of a project in a subdirectory works in its copy of that subdirectory, without the git directory the containers cannot see', function (): void {
+    $checkout = Checkout::fromGitPaths('/home/dev/mono/.git', '/home/dev/mono/.git/worktrees/feature', '/home/dev/mono/app/.claude/worktrees/feature', 'app/');
+
+    expect($checkout->isWorktree())->toBeTrue()
+        ->and($checkout->mainDirectory)->toBe('/home/dev/mono/app')
+        ->and($checkout->workingDirectory())->toBe('/home/dev/mono/app/.claude/worktrees/feature/app')
+        ->and($checkout->containerOptions('/app'))->toBe(['-w', '/app/.claude/worktrees/feature/app']);
+});
+
+test('the git paths command resolves absolute paths for the checkout coordinates and the project prefix', function (): void {
     expect(Checkout::buildGitPathsCommand('/home/dev/acme'))->toBe([
-        'git', '-C', '/home/dev/acme', 'rev-parse', '--path-format=absolute', '--git-common-dir', '--git-dir', '--show-toplevel',
+        'git', '-C', '/home/dev/acme', 'rev-parse', '--path-format=absolute', '--git-common-dir', '--git-dir', '--show-toplevel', '--show-prefix',
     ]);
 });
 

@@ -25,23 +25,25 @@ final readonly class Checkout
         return new self(rtrim($mainDirectory, '/'), null, null);
     }
 
-    public static function fromGitPaths(string $commonDirectory, string $gitDirectory, string $topLevel): self
+    public static function fromGitPaths(string $commonDirectory, string $gitDirectory, string $topLevel, string $projectPrefix = ''): self
     {
-        $mainDirectory = dirname(rtrim($commonDirectory, '/'));
-        $topLevel = rtrim($topLevel, '/');
+        $mainDirectory = self::projectDirectoryIn(dirname(rtrim($commonDirectory, '/')), $projectPrefix);
+        $projectDirectory = self::projectDirectoryIn(rtrim($topLevel, '/'), $projectPrefix);
 
-        if ($topLevel === $mainDirectory) {
+        if ($projectDirectory === $mainDirectory) {
             return self::main($mainDirectory);
         }
 
-        if (! str_starts_with($topLevel, $mainDirectory.'/')) {
-            throw new RuntimeException(self::outsideMainCheckoutMessage($topLevel, $mainDirectory));
+        if (! str_starts_with($projectDirectory, $mainDirectory.'/')) {
+            throw new RuntimeException(self::outsideMainCheckoutMessage($projectDirectory, $mainDirectory));
         }
+
+        $gitDirectory = rtrim($gitDirectory, '/');
 
         return new self(
             $mainDirectory,
-            substr($topLevel, strlen($mainDirectory) + 1),
-            substr(rtrim($gitDirectory, '/'), strlen($mainDirectory) + 1),
+            substr($projectDirectory, strlen($mainDirectory) + 1),
+            str_starts_with($gitDirectory, $mainDirectory.'/') ? substr($gitDirectory, strlen($mainDirectory) + 1) : null,
         );
     }
 
@@ -52,11 +54,11 @@ final readonly class Checkout
 
         exec(implode(' ', array_map(escapeshellarg(...), self::buildGitPathsCommand($directory))).' 2>/dev/null', $lines, $exitCode);
 
-        if ($exitCode !== 0 || count($lines) !== 3) {
+        if ($exitCode !== 0 || count($lines) !== 4) {
             return self::main($directory);
         }
 
-        return self::fromGitPaths($lines[0], $lines[1], $lines[2]);
+        return self::fromGitPaths($lines[0], $lines[1], $lines[2], $lines[3]);
     }
 
     /**
@@ -64,7 +66,7 @@ final readonly class Checkout
      */
     public static function buildGitPathsCommand(string $directory): array
     {
-        return ['git', '-C', $directory, 'rev-parse', '--path-format=absolute', '--git-common-dir', '--git-dir', '--show-toplevel'];
+        return ['git', '-C', $directory, 'rev-parse', '--path-format=absolute', '--git-common-dir', '--git-dir', '--show-toplevel', '--show-prefix'];
     }
 
     public static function outsideMainCheckoutMessage(string $topLevel, string $mainDirectory): string
@@ -143,8 +145,12 @@ final readonly class Checkout
      */
     public function containerOptions(string $containerRoot = self::ContainerRoot): array
     {
-        if ($this->worktreePath === null || $this->worktreeGitDirectoryPath === null) {
+        if ($this->worktreePath === null) {
             return [];
+        }
+
+        if ($this->worktreeGitDirectoryPath === null) {
+            return ['-w', $this->containerWorkingDirectory($containerRoot)];
         }
 
         return [
@@ -187,6 +193,13 @@ final readonly class Checkout
         $worktreeCopy = $this->workingDirectory().'/'.substr($absolute, strlen($this->mainDirectory) + 1);
 
         return is_file($worktreeCopy) ? $worktreeCopy : $absolute;
+    }
+
+    private static function projectDirectoryIn(string $checkoutRoot, string $projectPrefix): string
+    {
+        $projectPrefix = trim($projectPrefix, '/');
+
+        return $projectPrefix === '' ? $checkoutRoot : $checkoutRoot.'/'.$projectPrefix;
     }
 
     /**
