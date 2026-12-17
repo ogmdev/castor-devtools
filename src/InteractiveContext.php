@@ -5,22 +5,27 @@ declare(strict_types=1);
 namespace Ogmdev\CastorDevtools;
 
 use Castor\Context;
+use RuntimeException;
 
 use function Castor\context;
 use function Castor\io;
 
 final readonly class InteractiveContext
 {
-    public static function whenSupported(?Context $context = null): Context
+    public static function command(?Context $context = null): Context
+    {
+        return ($context ?? context())->withStdioInherited()->withTimeout(null)->withAllowFailure(false);
+    }
+
+    public static function session(?Context $context = null): Context
     {
         $context ??= context();
 
-        return $context->supportsInteraction() ? $context->toInteractive()->withAllowFailure(false) : $context;
-    }
+        if (! $context->supportsInteraction()) {
+            throw new RuntimeException('An interactive session needs a terminal: run the task from one, outside CI or an agent.');
+        }
 
-    public static function required(): Context
-    {
-        return context()->toInteractive();
+        return $context->withStdioInherited()->withTimeout(null)->withAllowFailure();
     }
 
     public static function confirm(string $question, bool $default = false): bool

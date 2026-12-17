@@ -43,7 +43,7 @@ final readonly class DockerCompose
     {
         $this->project->warnBeforeBuild();
 
-        SecretEnvironment::runWithoutCastorPrintingIt($this->buildStartContainersCommand($service, $forceRecreate), $environment, InteractiveContext::whenSupported());
+        SecretEnvironment::runWithoutCastorPrintingIt($this->buildStartContainersCommand($service, $forceRecreate), $environment, InteractiveContext::command());
 
         $this->reloadNginxUpstreams($service);
     }
@@ -184,7 +184,7 @@ final readonly class DockerCompose
             $arguments[] = $service;
         }
 
-        run($this->buildComposeCommand($arguments), InteractiveContext::whenSupported());
+        run($this->buildComposeCommand($arguments), InteractiveContext::command());
     }
 
     /**
@@ -196,13 +196,9 @@ final readonly class DockerCompose
         $this->ensureDockerDaemonIsRunning();
         $this->ensureServiceIsRunning($service);
 
-        if ($tty && context()->supportsInteraction()) {
-            run($this->buildExecCommand($service, $command, true, $environment), InteractiveContext::whenSupported());
+        $context = InteractiveContext::command();
 
-            return;
-        }
-
-        run($this->buildExecCommand($service, $command, false, $environment));
+        run($this->buildExecCommand($service, $command, $tty && $context->supportsInteraction(), $environment), $context);
     }
 
     /**
@@ -210,7 +206,7 @@ final readonly class DockerCompose
      */
     public function openShellInService(string $service, array $environment = []): void
     {
-        $context = InteractiveContext::required();
+        $context = InteractiveContext::session();
 
         $this->ensureDockerDaemonIsRunning();
         $this->ensureServiceIsRunning($service);

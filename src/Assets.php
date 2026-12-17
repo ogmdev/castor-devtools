@@ -35,7 +35,7 @@ final readonly class Assets
         $node = new Node($this->projectDirectory, $this->project);
         $node->stopRunningContainer();
 
-        run($this->buildDockerRunCommand($action, $clean, $node->hostUser()), InteractiveContext::whenSupported());
+        run($this->buildDockerRunCommand($action, $clean, $node->hostUser()), InteractiveContext::command());
     }
 
     /**

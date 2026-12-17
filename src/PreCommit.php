@@ -21,7 +21,7 @@ final readonly class PreCommit
         $preCommitExecutable = $this->findPreCommitExecutable();
 
         if ($preCommitExecutable !== null) {
-            run($this->buildPreCommitCommand($preCommitExecutable, $this->buildUninstallArguments()), InteractiveContext::whenSupported());
+            run($this->buildPreCommitCommand($preCommitExecutable, $this->buildUninstallArguments()), InteractiveContext::command());
 
             return;
         }
@@ -34,7 +34,7 @@ final readonly class PreCommit
      */
     public function runPreCommitCommand(array $arguments): void
     {
-        run($this->buildPreCommitCommand($this->ensurePreCommitExecutable(), $arguments), InteractiveContext::whenSupported());
+        run($this->buildPreCommitCommand($this->ensurePreCommitExecutable(), $arguments), InteractiveContext::command());
     }
 
     /**
@@ -118,7 +118,7 @@ final readonly class PreCommit
             throw new RuntimeException($this->missingPreCommitMessage($installCommand));
         }
 
-        run($installCommand, InteractiveContext::whenSupported());
+        run($installCommand, InteractiveContext::command());
 
         $preCommitExecutable = $this->findPreCommitExecutable();
 
