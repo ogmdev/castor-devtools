@@ -43,8 +43,8 @@ final readonly class Node
 
     public function stopRunningContainer(): void
     {
-        run($this->buildStopCommand(), context()->withAllowFailure()->withQuiet());
-        run(['docker', 'rm', '-f', $this->project->nodeContainerName()], context()->withAllowFailure()->withQuiet());
+        run($this->buildStopCommand(), context(allowFailure: true, quiet: true));
+        run(['docker', 'rm', '-f', $this->project->nodeContainerName()], context(allowFailure: true, quiet: true));
 
         $this->removeViteHotFile();
     }
@@ -61,7 +61,7 @@ final readonly class Node
     {
         $containerId = run(
             ['docker', 'ps', '--quiet', '--filter', sprintf('name=^%s$', $this->project->nodeContainerName())],
-            context()->withAllowFailure()->withQuiet(),
+            context(allowFailure: true, quiet: true),
         )->getOutput();
 
         return trim($containerId) !== '';

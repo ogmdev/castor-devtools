@@ -21,7 +21,7 @@ final readonly class Shell
      */
     public static function hasBinary(string $binary): bool
     {
-        return exit_code(['sh', '-c', 'command -v '.escapeshellarg($binary)], context()->withQuiet()) === 0;
+        return exit_code(['sh', '-c', 'command -v '.escapeshellarg($binary)], context(quiet: true)) === 0;
     }
 
     public static function writeFile(string $path, string $contents): void

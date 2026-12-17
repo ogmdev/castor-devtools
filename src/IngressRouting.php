@@ -16,13 +16,13 @@ final readonly class IngressRouting
      */
     public function runningContainers(): array
     {
-        $ids = array_values(array_filter(explode("\n", trim(run(['docker', 'ps', '--quiet'], context()->withAllowFailure()->withQuiet())->getOutput()))));
+        $ids = array_values(array_filter(explode("\n", trim(run(['docker', 'ps', '--quiet'], context(allowFailure: true, quiet: true))->getOutput()))));
 
         if ($ids === []) {
             return [];
         }
 
-        $process = run(['docker', 'inspect', ...$ids], context()->withAllowFailure()->withQuiet());
+        $process = run(['docker', 'inspect', ...$ids], context(allowFailure: true, quiet: true));
 
         return ($process->getExitCode() ?? 1) === 0 ? $this->parseInspect($process->getOutput()) : [];
     }

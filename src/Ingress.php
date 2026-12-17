@@ -422,7 +422,7 @@ final readonly class Ingress
      */
     private function runningIngress(): ?array
     {
-        $process = run($this->buildRunningCommand(), context()->withAllowFailure()->withQuiet());
+        $process = run($this->buildRunningCommand(), context(allowFailure: true, quiet: true));
 
         return ($process->getExitCode() ?? 1) === 0 ? $this->parseRunningIngress($process->getOutput()) : null;
     }
@@ -441,7 +441,7 @@ final readonly class Ingress
         $holdersByPort = [];
 
         foreach ($this->hostPorts() as $port) {
-            $process = run($this->buildPortHoldersCommand($port), context()->withAllowFailure()->withQuiet());
+            $process = run($this->buildPortHoldersCommand($port), context(allowFailure: true, quiet: true));
             $holdersByPort[$port] = ($process->getExitCode() ?? 1) === 0 ? $this->parsePortHolders($process->getOutput()) : [];
         }
 
@@ -458,7 +458,7 @@ final readonly class Ingress
             return;
         }
 
-        run($this->buildNetworkCreateCommand(), context()->withAllowFailure()->withQuiet());
+        run($this->buildNetworkCreateCommand(), context(allowFailure: true, quiet: true));
 
         if (! $this->networkExists()) {
             throw new RuntimeException(sprintf('Unable to create the Docker network %s: run "%s" to see why.', self::Network, implode(' ', $this->buildNetworkCreateCommand())));
@@ -470,7 +470,7 @@ final readonly class Ingress
      */
     private function networkExists(): bool
     {
-        return exit_code($this->buildNetworkInspectCommand(), context()->withQuiet()) === 0;
+        return exit_code($this->buildNetworkInspectCommand(), context(quiet: true)) === 0;
     }
 
     /**
@@ -478,7 +478,7 @@ final readonly class Ingress
      */
     private function up(array $command): void
     {
-        $process = run($command, context()->withEnvironment($this->composeEnvironment())->withAllowFailure());
+        $process = run($command, context(environment: $this->composeEnvironment(), allowFailure: true));
         $exitCode = $process->getExitCode() ?? 1;
 
         if ($exitCode !== 0) {

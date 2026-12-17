@@ -59,15 +59,26 @@ const START_SCENARIO = <<<'PHP_WRAP'
                 return $context;
             }
 
+            public function with(mixed ...$options): self
+            {
+                $context = $this;
+
+                foreach ($options as $name => $value) {
+                    $context = $context->{'with'.ucfirst($name)}($value);
+                }
+
+                return $context;
+            }
+
             public function __call(string $method, array $arguments): self
             {
                 return $this;
             }
         }
 
-        function context(): Context
+        function context(?string $name = null, mixed ...$options): Context
         {
-            return new Context;
+            return (new Context)->with(...$options);
         }
 
         function run(array $command, ?Context $context = null): Process
