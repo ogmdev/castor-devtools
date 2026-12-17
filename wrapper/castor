@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+CASTOR_VERSION="v1.9.1"
+
+castor_sha256() {
+    case "$1" in
+        darwin-amd64) echo f017a086e135aca90dc7902e1473bfa1dec7bb658b273f757cdbd16402f07713 ;;
+        darwin-arm64) echo f3fb2241c6f4d69ba9548b4573212f9034aa0aa3f12dba8ea4097efdc403b6b7 ;;
+        linux-amd64) echo 487ec4748875128cca4a05e965b05327e5fb47f878e344f7dec41c8a79caf3d6 ;;
+        linux-arm64) echo de882dc4ab698b12c7f496e1faf40d4698399323d77f15e5e0a7d2906ff1fc4c ;;
+    esac
+}
+
+script_behind_its_symlinks() {
+    local script=$0 target
+    while [ -L "$script" ]; do
+        target=$(readlink -- "$script")
+        case "$target" in
+            /*) script=$target ;;
+            *) script="$(dirname -- "$script")/${target}" ;;
+        esac
+    done
+    printf '%s\n' "$script"
+}
+
+PROJECT_DIR=$(CDPATH= cd -- "$(dirname -- "$(script_behind_its_symlinks)")" && pwd)
+CASTOR_BIN_DIR="${PROJECT_DIR}/.castor/bin"
+CASTOR_BIN="${CASTOR_BIN_DIR}/castor"
+CASTOR_VERSION_STAMP="${CASTOR_BIN_DIR}/castor.version"
+CASTOR_RELEASE_URL="https://github.com/jolicode/castor/releases/download/${CASTOR_VERSION}"
+
+export CASTOR_DISABLE_VERSION_CHECK=1
+
+castor_matches_pinned_version() {
+    [ -x "$CASTOR_BIN" ] || return 1
+
+    if [ -f "$CASTOR_VERSION_STAMP" ] && [ ! "$CASTOR_BIN" -nt "$CASTOR_VERSION_STAMP" ]; then
+        [ "$(cat "$CASTOR_VERSION_STAMP")" = "$CASTOR_VERSION" ]
+        return
+    fi
+
+    refuse_castor_that_does_not_start
+    [ "$(installed_castor_version)" = "$CASTOR_VERSION" ] || return 1
+    printf '%s\n' "$CASTOR_VERSION" > "$CASTOR_VERSION_STAMP" 2>/dev/null || true
+}
+
+installed_castor_version() {
+    "$CASTOR_BIN" --version 2>/dev/null | sed -n 's/^castor \(v[^[:space:]]*\).*/\1/p'
+}
+
+refuse_castor_that_does_not_start() {
+    local output status=0
+    output=$("$CASTOR_BIN" --version 2>&1) || status=$?
+    [ "$status" -eq 0 ] && return
+
+    printf '%s is installed but does not start (exit code %s):\n' "$CASTOR_BIN" "$status" >&2
+    printf '%s\n' "$output" >&2
+    printf 'If the binary itself is damaged, remove it to have it installed again: rm %s\n' "$CASTOR_BIN" >&2
+    exit "$status"
+}
+
+castor_platform() {
+    local os arch
+    case "$(uname -s)" in
+        Darwin) os=darwin ;;
+        Linux) os=linux ;;
+        *) printf 'Unsupported system for Castor: %s\n' "$(uname -s)" >&2; exit 1 ;;
+    esac
+    case "$(uname -m)" in
+        arm64|aarch64) arch=arm64 ;;
+        x86_64|amd64) arch=amd64 ;;
+        *) printf 'Unsupported architecture for Castor: %s\n' "$(uname -m)" >&2; exit 1 ;;
+    esac
+    printf '%s-%s\n' "$os" "$arch"
+}
+
+file_sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | cut -d' ' -f1
+    else
+        shasum -a 256 "$1" | cut -d' ' -f1
+    fi
+}
+
+install_pinned_castor() {
+    local platform download
+    platform=$(castor_platform)
+    mkdir -p "$CASTOR_BIN_DIR"
+    download="${CASTOR_BIN_DIR}/castor.download"
+
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL -o "$download" "${CASTOR_RELEASE_URL}/castor.${platform}"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -qO "$download" "${CASTOR_RELEASE_URL}/castor.${platform}"
+    elif command -v docker >/dev/null 2>&1 && [ "$(uname -s)" = "Linux" ]; then
+        docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "${CASTOR_BIN_DIR}:/castor-bin" \
+            alpine:3.20 \
+            wget -qO /castor-bin/castor.download "${CASTOR_RELEASE_URL}/castor.${platform}"
+    else
+        printf '%s\n' 'Unable to install Castor: curl or wget is required on non-Linux hosts.' >&2
+        printf '%s\n' 'Linux hosts may also bootstrap Castor through Docker.' >&2
+        exit 1
+    fi
+
+    if [ "$(file_sha256 "$download")" != "$(castor_sha256 "$platform")" ]; then
+        rm -f "$download"
+        printf 'Castor %s for %s does not match its pinned SHA-256: download refused.\n' "$CASTOR_VERSION" "$platform" >&2
+        exit 1
+    fi
+
+    chmod +x "$download"
+    mv "$download" "$CASTOR_BIN"
+    rm -f "$CASTOR_VERSION_STAMP"
+
+    if ! castor_matches_pinned_version; then
+        printf 'Unable to install Castor %s: %s reports "%s".\n' "$CASTOR_VERSION" "$CASTOR_BIN" "$(installed_castor_version)" >&2
+        exit 1
+    fi
+}
+
+if ! castor_matches_pinned_version; then
+    install_pinned_castor
+fi
+
+exec "$CASTOR_BIN" "$@"

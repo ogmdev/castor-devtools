@@ -26,6 +26,22 @@ Run `castor composer update` once and commit `castor.composer.lock`. A project i
 
 The package has no runtime dependency: the Castor binary provides the functions it calls, and a `conflict` on `jolicode/castor <1.9` refuses older ones. Tests that exercise these classes in the application can therefore also require it as a Composer `require-dev` from Packagist, without any version conflict.
 
+### The ./castor wrapper
+
+`wrapper/castor` pins one Castor version for the project: every developer and the CI run the same Castor without installing it. It downloads the static binary of the host's platform into `.castor/bin/`, refuses it when its SHA-256 differs from the one written in the script, then hands it every argument. Copy it to the root of the project once Castor has installed the package, ignore `/.castor/bin/` in `.gitignore`, and declare `executable: './castor'` in `Tasks`:
+
+```bash
+cp .castor/vendor/ogmdev/castor-devtools/wrapper/castor ./castor
+```
+
+To move to another Castor version, set `CASTOR_VERSION` and the four SHA-256 of the binaries: Castor publishes them in the `SHA256SUMS` file of each release.
+
+```bash
+curl -fsSL https://github.com/jolicode/castor/releases/download/v1.9.1/SHA256SUMS | grep -E ' castor\.(darwin|linux)-(amd64|arm64)$'
+```
+
+The script keeps the checksums instead of reading `SHA256SUMS` on each install: that file comes from the same release as the binary, so it catches a damaged download but not a replaced one, while a checksum in the project only changes through a reviewed diff. `gh attestation verify .castor/bin/castor --repo jolicode/castor` also checks that the binary was built by the Castor release workflow. The wrapper sets `CASTOR_DISABLE_VERSION_CHECK`, and a binary replaced by `castor self-update` is replaced again by the pinned one on the next run.
+
 ## Describe the project
 
 ```php
@@ -98,7 +114,7 @@ The package defines no task: `castor.php` does. The messages name the tasks to r
 
 | `Tasks` argument | Default |
 |---|---|
-| `executable` | `castor` (for instance `./castor` for a wrapper script) |
+| `executable` | `castor` (for instance `./castor` for [the wrapper script](#the-castor-wrapper)) |
 | `start` | `docker:start` |
 | `status` | `docker:status` |
 | `logs` | `docker:logs` |
