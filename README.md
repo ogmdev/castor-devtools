@@ -193,6 +193,28 @@ services:
 
 `restart` starts the worker again each time `--time-limit` ends it. `depends_on` holds it back until `php` is healthy, when the entrypoint installs dependencies and runs migrations for every `php` command, as symfony-docker's does.
 
+`asset-map:compile` writes `manifest.json`, `importmap.json` and `entrypoint.*.json` to `public/assets`, and AssetMapper reads them in every environment: once they exist, pages load the compiled copies and no longer see changes under `assets/`. `AssetMapper::verifyCompilation()` compiles with `--env=prod --no-debug` in the PHP service, then deletes, even when the compilation fails, the files the compilation added and those compiled manifests; the files that were already in the directory stay. It fails when no manifest remains to delete, as when the project compiles to another directory: pass it as `compiledAssetsDirectory` when `framework.asset_mapper.public_prefix` or the public directory differ. The PHP service holds the development dependencies, so a compilation that passes there can still fail in an image built without them.
+
+A doctor step reports compiled manifests left behind. Run from a worktree, it checks the main checkout, whose pages the stack serves, and the worktree, whose files the commands run from it read:
+
+```php
+use Ogmdev\CastorDevtools\AssetMapper;
+
+#[AsTask(name: 'assets:verify')]
+function assets_verify(): void
+{
+    (new AssetMapper)->verifyCompilation();
+}
+
+#[AsTask(name: 'dev:doctor')]
+function doctor(): int
+{
+    return (new Doctor(steps: [
+        'Compiled assets' => fn (): array => (new AssetMapper)->compiledAssetsFindings(),
+    ]))->run();
+}
+```
+
 ## The doctor
 
 `Doctor::run()` walks through the checks, draws an elephant that leaves one footprint per check (coloured by its result) in an interactive terminal, then prints only what needs a gesture: the finding, the fix, the time it takes and the documentation. It changes nothing on the stack, and returns `1` when something blocks.
