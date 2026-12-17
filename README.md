@@ -161,6 +161,22 @@ services:
       start_interval: 1s
 ```
 
+The image's healthcheck, the official one or the one a symfony-docker Dockerfile declares, queries Caddy's admin endpoint on port 2019. A Messenger worker built from that image runs `messenger:consume` and no Caddy, so the check fails: the container turns `unhealthy` and `docker compose up --wait` exits with 1. The doctor checks only the containers the ingress routes, so it does not report it. Turn the healthcheck off on every service built from the image that does not start FrankenPHP's server, whether it overrides `command` or `entrypoint`, and keep the ingress labels off those services: without a healthcheck, Traefik would route requests to them.
+
+```yaml
+services:
+  worker:
+    command: ['php', 'bin/console', 'messenger:consume', 'async', '--time-limit=3600']
+    restart: unless-stopped
+    healthcheck:
+      disable: true
+    depends_on:
+      php:
+        condition: service_healthy
+```
+
+`restart` starts the worker again each time `--time-limit` ends it. `depends_on` holds it back until `php` is healthy, when the entrypoint installs dependencies and runs migrations for every `php` command, as symfony-docker's does.
+
 ## The doctor
 
 `Doctor::run()` walks through the checks, draws an elephant that leaves one footprint per check (coloured by its result) in an interactive terminal, then prints only what needs a gesture: the finding, the fix, the time it takes and the documentation. It changes nothing on the stack, and returns `1` when something blocks.
