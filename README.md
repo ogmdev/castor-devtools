@@ -98,6 +98,7 @@ Every option of `Project` but `name`, `domain` and `subdomains` has a default, t
 | `containerShell` | `sh` | shell opened by `DockerCompose::openShellInService()` |
 | `viteSubdomain`, `vitePort` | `vite`, `5173` | Vite dev server route, `null` to disable it |
 | `nodeImage` | `node:26-alpine` | throwaway Node container |
+| `nodeMemoryLimit` | `null` | memory ceiling of the Node container, `1536m` for instance, `null` for none |
 | `npmCacheDirectory` | `storage/docker/cache/npm` | npm cache, relative to `containerRoot` |
 | `phpstanCommands`, `rectorAnalysedPaths` | Laravel paths | quality tools |
 | `testCommands` | `null` | commands of `runTests()`, `null` for those of the framework class |

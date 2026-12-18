@@ -141,6 +141,7 @@ final readonly class Node
             sprintf('npm_config_cache=%s/%s/', $this->containerRoot(), trim($this->project->npmCacheDirectory, '/')),
             '-v',
             sprintf('%s:%s', $this->projectDirectory, $this->containerRoot()),
+            ...($this->project->nodeMemoryLimit === null ? [] : [sprintf('--memory=%s', $this->project->nodeMemoryLimit)]),
             ...$options,
             $this->project->nodeImage,
             'sh',

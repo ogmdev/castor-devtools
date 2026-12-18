@@ -35,6 +35,7 @@ final readonly class Project
         public ?string $viteSubdomain = 'vite',
         public int $vitePort = 5173,
         public string $nodeImage = 'node:26-alpine',
+        public ?string $nodeMemoryLimit = null,
         public array $phpstanCommands = [['composer', 'phpstan']],
         public array $rectorAnalysedPaths = ['app/', 'bootstrap/', 'config/', 'database/', 'routes/', 'tests/'],
         public ?array $testCommands = null,

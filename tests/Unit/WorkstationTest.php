@@ -65,6 +65,14 @@ test('worktree setup only brings what the main checkout has and the worktree lac
         ->and($setup->symlinksToCreate($worktree))->toBe([]);
 });
 
+test('the node container is held to the configured memory ceiling, and to none by default', function (): void {
+    $capped = new Node('/home/dev/acme', sampleProject(['nodeMemoryLimit' => '1536m']));
+    $uncapped = new Node('/home/dev/acme', sampleProject());
+
+    expect($capped->buildDockerRunCommand([$capped->buildNpmShellCommand(['test'])], clean: false))->toContain('--memory=1536m')
+        ->and(array_filter($uncapped->buildDockerRunCommand([$uncapped->buildNpmShellCommand(['test'])], clean: false), static fn (string $argument): bool => str_starts_with($argument, '--memory')))->toBe([]);
+});
+
 test('the node container follows the configured container root and npm cache', function (): void {
     $node = new Node('/home/dev/acme', sampleProject(['containerRoot' => '/app/', 'npmCacheDirectory' => '/.cache/npm/']));
 
