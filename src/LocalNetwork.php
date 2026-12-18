@@ -270,7 +270,7 @@ final readonly class LocalNetwork
         $names ??= $this->names();
 
         foreach ($this->buildCertificateCommands($names) as $command) {
-            run($command, context()->withQuiet());
+            run($command, context(quiet: true));
         }
 
         // mkcert protects the key; openssl leaves the unprotected p12 to the umask.
@@ -671,7 +671,7 @@ final readonly class LocalNetwork
 
     private function servedCertificate(string $address, int $port, ?string $serverName): ?string
     {
-        $process = run($this->buildCheckCommand($address, $port, $serverName), context()->withAllowFailure()->withQuiet());
+        $process = run($this->buildCheckCommand($address, $port, $serverName), context(allowFailure: true, quiet: true));
         $output = trim($process->getOutput());
 
         if (($process->getExitCode() ?? 1) !== 0 || $output === '') {
@@ -686,7 +686,7 @@ final readonly class LocalNetwork
 
     private function stopSymfonyServer(): void
     {
-        run(['symfony', 'server:stop'], context()->withQuiet());
+        run(['symfony', 'server:stop'], context(quiet: true));
         $this->removeFile($this->symfonyPortFile());
     }
 
@@ -762,7 +762,7 @@ final readonly class LocalNetwork
      */
     private function probe(array $command): string
     {
-        return trim(run($command, context()->withAllowFailure()->withQuiet())->getOutput());
+        return trim(run($command, context(allowFailure: true, quiet: true))->getOutput());
     }
 
     private function ensureBinary(string $binary, string $advice): void

@@ -729,7 +729,7 @@ final readonly class Environment
      */
     private function probe(array $command): string
     {
-        return trim(run($command, context()->withAllowFailure()->withQuiet())->getOutput());
+        return trim(run($command, context(allowFailure: true, quiet: true))->getOutput());
     }
 
     private function describeStatus(string $status): string
@@ -841,7 +841,7 @@ final readonly class Environment
         }
 
         $fingerprint = $this->certificateAuthorityFingerprint((string) @file_get_contents($pemPath));
-        $store = run($this->buildWindowsRootStoreQueryCommand(), context()->withAllowFailure()->withQuiet());
+        $store = run($this->buildWindowsRootStoreQueryCommand(), context(allowFailure: true, quiet: true));
 
         if ($fingerprint !== null && $this->isWindowsCaTrusted($store->getOutput(), $fingerprint)) {
             if (! $quietWhenTrusted) {
@@ -889,6 +889,6 @@ final readonly class Environment
      */
     private function isMkcertAvailable(): bool
     {
-        return exit_code(['mkcert', '-version'], context()->withQuiet()) === 0;
+        return exit_code(['mkcert', '-version'], context(quiet: true)) === 0;
     }
 }

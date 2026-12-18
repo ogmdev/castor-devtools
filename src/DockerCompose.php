@@ -92,7 +92,7 @@ final readonly class DockerCompose
     public function reloadNginxUpstreams(?string $service = null): void
     {
         foreach ($this->nginxServicesFor($service) as $nginxService) {
-            run($this->buildNginxReloadCommand($nginxService), context()->withAllowFailure()->withQuiet());
+            run($this->buildNginxReloadCommand($nginxService), context(allowFailure: true, quiet: true));
         }
     }
 
@@ -229,7 +229,7 @@ final readonly class DockerCompose
 
         $process = run(
             $this->buildExecCommand($service, $command, environment: $environment),
-            context()->withAllowFailure()->withQuiet(),
+            context(allowFailure: true, quiet: true),
         );
 
         $output = trim((string) $process->getOutput());
@@ -275,7 +275,7 @@ final readonly class DockerCompose
             return;
         }
 
-        $process = run($this->buildRunCommand($service, $command, $environment), context()->withAllowFailure());
+        $process = run($this->buildRunCommand($service, $command, $environment), context(allowFailure: true));
         $exitCode = $process->getExitCode() ?? 1;
 
         if ($exitCode !== 0) {
@@ -523,7 +523,7 @@ final readonly class DockerCompose
      */
     private function commandExitCode(array $command): int
     {
-        return exit_code($command, context()->withQuiet());
+        return exit_code($command, context(quiet: true));
     }
 
     /**
@@ -531,7 +531,7 @@ final readonly class DockerCompose
      */
     private function commandOutput(array $command): string
     {
-        $process = run($command, context()->withAllowFailure()->withQuiet());
+        $process = run($command, context(allowFailure: true, quiet: true));
 
         if (($process->getExitCode() ?? 1) !== 0) {
             return '';

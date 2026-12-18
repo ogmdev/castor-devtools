@@ -291,7 +291,7 @@ final readonly class Doctor
      */
     private function dockerFindings(): array
     {
-        if (exit_code($this->docker->buildDockerInfoCommand(), context()->withQuiet()) === 0) {
+        if (exit_code($this->docker->buildDockerInfoCommand(), context(quiet: true)) === 0) {
             return [Finding::ok('Docker', 'the engine answers.')];
         }
 

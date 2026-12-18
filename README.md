@@ -12,7 +12,7 @@ Building blocks for [Castor](https://castor.jolicode.com) task files that drive 
 
 ## Install
 
-The package needs Castor 1.9 or later. Castor installs it from `castor.composer.json`, at the root of the project or in `.castor/`:
+The package needs Castor 1.10 or later, the first release whose `context()` takes the context options as named arguments. Castor installs it from `castor.composer.json`, at the root of the project or in `.castor/`:
 
 ```json
 {
@@ -24,7 +24,7 @@ The package needs Castor 1.9 or later. Castor installs it from `castor.composer.
 
 Run `castor composer update` once and commit `castor.composer.lock`. A project installed before the package was on Packagist declares a `vcs` repository for it: remove that `repositories` entry, run `castor composer update ogmdev/castor-devtools` and commit the lock file, so Composer stops querying GitHub for it. To move a project to a newer minor version, raise the constraint in `castor.composer.json`, run `castor composer update` again and commit the lock file: 0.3 adds `Project::symfony()`, `SymfonyApp` and `testCommands`, and `runArtisanCommand()` now allocates a terminal when Castor runs in one; 0.4 adds `LocalNetwork` (see [The local network](#the-local-network)); 0.5 serves the local network on a `lan` entrypoint of its own, on port 8444, and keeps ports 8000 and 8443 on `LOCAL_INGRESS_LISTEN_IP`: `Ingress::listeningOn()` is removed in favour of `openToLocalNetwork()` and `runsOpenToLocalNetwork()`, and a task that checks the local network through the ingress passes `Ingress::LanHttpsPort` to `check()` instead of `Ingress::HttpsPort`. Castor loads `.castor/vendor/autoload.php` on every run. Remote imports are an experimental Castor feature, and `castor --no-remote` (or `CASTOR_NO_REMOTE=1`) disables this package along with every other remote import.
 
-The package has no runtime dependency: the Castor binary provides the functions it calls, and a `conflict` on `jolicode/castor <1.9` refuses older ones. Tests that exercise these classes in the application can therefore also require it as a Composer `require-dev` from Packagist, without any version conflict.
+The package has no runtime dependency: the Castor binary provides the functions it calls, and a `conflict` on `jolicode/castor <1.10` refuses older ones. Tests that exercise these classes in the application can therefore also require it as a Composer `require-dev` from Packagist, without any version conflict.
 
 ### The ./castor wrapper
 
