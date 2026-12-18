@@ -5,7 +5,7 @@
 Building blocks for [Castor](https://castor.jolicode.com) task files that drive a web application running in Docker Compose (Laravel by default, Symfony supported, every path configurable):
 
 - compose commands that work from the main checkout and from git worktrees;
-- Composer, Artisan or the Symfony console, Pest or PHPUnit, Pint, PHPStan and Rector run in the PHP container;
+- Composer, Artisan or the Symfony console, Pest or PHPUnit, Pint, PHPStan and Rector run in the PHP container, and a quality gate chains them;
 - npm and Vite in a throwaway Node container;
 - **one local Traefik ingress shared by every project on the workstation**, with mkcert TLS, `*.localhost` subdomains and an http → https redirect, so each application runs on production-like hostnames;
 - `/etc/hosts` management, an environment doctor, and a walking elephant while it checks.
@@ -124,6 +124,40 @@ The package defines no task: `castor.php` does. The messages name the tasks to r
 | `doctor` | `dev:doctor` |
 
 `PhpStan::run()`, `Pint::run()` and `Rector::run()` return the exit code of the tool: return it from the task, so Castor exits with it.
+
+### Quality gate
+
+`QualityGate` runs labelled steps in order and returns the exit code of the first one that failed, after a summary of every failure. A step fails when it returns a non-zero exit code, `false` or a failed `Process`, or when it throws a `RuntimeException`: a tool runner's `CommandFailedException`, the `ProcessFailedException` of Castor's `run()`, or the error of `AssetMapper::verifyCompilation()`. Any other exception stops the gate. Steps given as a list are labelled `Step 1`, `Step 2`…
+
+By default every step runs, so one check reports every problem. With `stopOnFailure: true` the gate stops at the first failure and names the steps it skipped: a fix chain needs it, because the formatter must format what Rector wrote.
+
+Name the two tasks `quality:check` (read-only) and `quality:fix`: `ogmdev/symfony-quality-preset` tells coding agents to run these two by default. The snippet below formats with Pint, as a Laravel project does. With `ogmdev/symfony-quality-preset`, PHP-CS-Fixer replaces Pint, the check adds `vendor/bin/sync-agent-rules --check`, and `bin/console cache:warmup --env=dev` must run before Rector and PHPStan: add each one as a step.
+
+```php
+use Ogmdev\CastorDevtools\PhpStan;
+use Ogmdev\CastorDevtools\Pint;
+use Ogmdev\CastorDevtools\QualityGate;
+use Ogmdev\CastorDevtools\Rector;
+
+#[AsTask(name: 'quality:check')]
+function quality_check(): int
+{
+    return (new QualityGate([
+        'Rector' => fn (): int => (new Rector)->run(['process', '--dry-run']),
+        'Pint' => fn (): int => (new Pint)->run(['--test']),
+        'PHPStan' => fn (): int => (new PhpStan)->run(),
+    ]))->run();
+}
+
+#[AsTask(name: 'quality:fix')]
+function quality_fix(): int
+{
+    return (new QualityGate([
+        'Rector' => fn (): int => (new Rector)->run(),
+        'Pint' => fn (): int => (new Pint)->run(['--format', 'agent']),
+    ], stopOnFailure: true))->run();
+}
+```
 
 ## Laravel and Symfony
 
