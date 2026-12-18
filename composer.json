@@ -17,14 +17,14 @@
         "php": "^8.4"
     },
     "require-dev": {
-        "jolicode/castor": "^1.9",
+        "jolicode/castor": "dev-main",
         "laravel/pint": "^1.25",
         "pestphp/pest": "^4.1 || ^5.0",
         "phpstan/phpstan": "^2.1",
         "symfony/yaml": "^8.1"
     },
     "conflict": {
-        "jolicode/castor": "<1.9"
+        "jolicode/castor": "<1.10"
     },
     "autoload": {
         "psr-4": {
@@ -50,6 +50,6 @@
     "minimum-stability": "stable",
     "prefer-stable": true,
     "suggest": {
-        "jolicode/castor": "^1.9: the classes run inside Castor task files and call its functions (run, capture, exit_code, context, io, parallel)."
+        "jolicode/castor": "^1.10: the classes run inside Castor task files and call its functions (run, capture, exit_code, context, io, parallel)."
     }
 }

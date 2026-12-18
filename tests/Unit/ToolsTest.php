@@ -144,24 +144,33 @@ test('the developer guide flattens the sections the project declares', function 
         ->and($guide->documentationLinks())->toBe([]);
 });
 
-test('only the interactive context guard switches a castor context to interactive mode', function (): void {
+test('only the interactive context hands a command the standard streams of castor', function (): void {
     foreach (glob(dirname(__DIR__, 2).'/src/*.php') ?: [] as $file) {
         $source = (string) file_get_contents($file);
 
-        expect(basename($file) === 'InteractiveContext.php' || ! str_contains($source, '->toInteractive('))->toBeTrue(basename($file))
+        expect(basename($file) === 'InteractiveContext.php' || ! str_contains($source, '->withStdioInherited('))->toBeTrue(basename($file))
+            ->and(str_contains($source, '->toInteractive('))->toBeFalse(basename($file))
             ->and(str_contains($source, '->withTty('))->toBeFalse(basename($file));
     }
 });
 
-test('an interactive context keeps the terminal but still fails the task on a failed command', function (): void {
-    $interactive = InteractiveContext::whenSupported(new Context(workingDirectory: '/tmp', supportsInteraction: true));
-    $headless = InteractiveContext::whenSupported(new Context(workingDirectory: '/tmp', supportsInteraction: false));
+test('an interactive command runs on the standard streams of castor with or without a terminal, and only a session refuses to run without one', function (): void {
+    $terminal = new Context(workingDirectory: '/tmp', timeout: 60, supportsInteraction: true, stdioInherited: false);
+    $headless = new Context(workingDirectory: '/tmp', timeout: 60, supportsInteraction: false, stdioInherited: false);
 
-    expect($interactive->tty)->toBeTrue()
-        ->and($interactive->timeout)->toBeNull()
-        ->and($interactive->allowFailure)->toBeFalse()
-        ->and($headless->tty)->toBeFalse()
-        ->and($headless->allowFailure)->toBeFalse();
+    foreach ([InteractiveContext::command($terminal), InteractiveContext::command($headless->withAllowFailure())] as $command) {
+        expect($command->stdioInherited)->toBeTrue()
+            ->and($command->tty)->toBeFalse()
+            ->and($command->timeout)->toBeNull()
+            ->and($command->allowFailure)->toBeFalse();
+    }
+
+    $session = InteractiveContext::session($terminal);
+
+    expect($session->stdioInherited)->toBeTrue()
+        ->and($session->timeout)->toBeNull()
+        ->and($session->allowFailure)->toBeTrue()
+        ->and(fn () => InteractiveContext::session($headless))->toThrow(RuntimeException::class, 'needs a terminal');
 });
 
 test('quality tools hand their exit code back to the castor task instead of exiting', function (): void {

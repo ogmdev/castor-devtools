@@ -310,7 +310,7 @@ final readonly class Environment
         $command = $this->buildHostsAppendCommand($hostsContent);
 
         if (InteractiveContext::confirm('Append the line now (sudo)?')) {
-            run(['sh', '-c', $command], InteractiveContext::whenSupported());
+            run(['sh', '-c', $command], InteractiveContext::command());
         } else {
             io()->writeln('Command to run: '.$command);
         }
@@ -768,7 +768,7 @@ final readonly class Environment
             throw new RuntimeException($advice);
         }
 
-        run($command, InteractiveContext::whenSupported()->withAllowFailure());
+        run($command, InteractiveContext::command()->withAllowFailure());
 
         if (! $this->isMkcertAvailable()) {
             throw new RuntimeException($advice);
@@ -791,7 +791,7 @@ final readonly class Environment
         );
 
         if (InteractiveContext::confirm(sprintf('Take them back now (%s)?', implode(' ', $command)))) {
-            run($command, InteractiveContext::whenSupported()->withAllowFailure());
+            run($command, InteractiveContext::command()->withAllowFailure());
             clearstatcache();
         }
 
@@ -813,7 +813,7 @@ final readonly class Environment
 
     private function trustLocalCertificateAuthority(): void
     {
-        $process = run(['mkcert', '-install'], InteractiveContext::whenSupported()->withAllowFailure());
+        $process = run(['mkcert', '-install'], InteractiveContext::command()->withAllowFailure());
 
         if (($process->getExitCode() ?? 1) === 0) {
             return;
@@ -853,7 +853,7 @@ final readonly class Environment
 
         io()->writeln('Importing the mkcert authority into the Windows user store: Windows asks for a confirmation, accept it.');
 
-        $import = run($this->buildWindowsUserStoreImportCommand($windowsPemPath), InteractiveContext::whenSupported()->withAllowFailure());
+        $import = run($this->buildWindowsUserStoreImportCommand($windowsPemPath), InteractiveContext::command()->withAllowFailure());
 
         if (($import->getExitCode() ?? 1) !== 0) {
             io()->warning('Windows import cancelled: the confirmation was refused, or the certificate is not reachable from Windows.');

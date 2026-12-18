@@ -33,7 +33,7 @@ final readonly class Node
         $command = $this->buildDockerRunCommand([$this->buildNpmShellCommand($arguments)], $clean, $this->hostUser());
 
         if ($interactive) {
-            run($command, InteractiveContext::whenSupported());
+            run($command, InteractiveContext::command());
 
             return;
         }
