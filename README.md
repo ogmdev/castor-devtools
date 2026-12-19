@@ -8,7 +8,8 @@ Building blocks for [Castor](https://castor.jolicode.com) task files that drive 
 - Composer, Artisan or the Symfony console, Pest or PHPUnit, Pint, PHPStan and Rector run in the PHP container, and a quality gate chains them;
 - npm and Vite in a throwaway Node container;
 - **one local Traefik ingress shared by every project on the workstation**, with mkcert TLS, `*.localhost` subdomains and an http → https redirect, so each application runs on production-like hostnames;
-- `/etc/hosts` management, an environment doctor, and a walking elephant while it checks.
+- `/etc/hosts` management, an environment doctor, and a walking elephant while it checks;
+- the everyday `docker:*`, `env:*` and `dev:help` tasks, and a Symfony quality gate, imported in one line, each replaced by a project task of the same name.
 
 ## Install
 
@@ -22,7 +23,7 @@ The package needs Castor 1.9 or later. Castor installs it from `castor.composer.
 }
 ```
 
-Run `castor composer update` once and commit `castor.composer.lock`. A project installed before the package was on Packagist declares a `vcs` repository for it: remove that `repositories` entry, run `castor composer update ogmdev/castor-devtools` and commit the lock file, so Composer stops querying GitHub for it. To move a project to a newer minor version, raise the constraint in `castor.composer.json`, run `castor composer update` again and commit the lock file: 0.3 adds `Project::symfony()`, `SymfonyApp` and `testCommands`, and `runArtisanCommand()` now allocates a terminal when Castor runs in one; 0.4 adds `LocalNetwork` (see [The local network](#the-local-network)); 0.5 serves the local network on a `lan` entrypoint of its own, on port 8444, and keeps ports 8000 and 8443 on `LOCAL_INGRESS_LISTEN_IP`: `Ingress::listeningOn()` is removed in favour of `openToLocalNetwork()` and `runsOpenToLocalNetwork()`, and a task that checks the local network through the ingress passes `Ingress::LanHttpsPort` to `check()` instead of `Ingress::HttpsPort`. Castor loads `.castor/vendor/autoload.php` on every run. Remote imports are an experimental Castor feature, and `castor --no-remote` (or `CASTOR_NO_REMOTE=1`) disables this package along with every other remote import.
+Run `castor composer update` once and commit `castor.composer.lock`. A project installed before the package was on Packagist declares a `vcs` repository for it: remove that `repositories` entry, run `castor composer update ogmdev/castor-devtools` and commit the lock file, so Composer stops querying GitHub for it. To move a project to a newer minor version, raise the constraint in `castor.composer.json`, run `castor composer update` again and commit the lock file: 0.3 adds `Project::symfony()`, `SymfonyApp` and `testCommands`, and `runArtisanCommand()` now allocates a terminal when Castor runs in one; 0.4 adds `LocalNetwork` (see [The local network](#the-local-network)); 0.5 serves the local network on a `lan` entrypoint of its own, on port 8444, and keeps ports 8000 and 8443 on `LOCAL_INGRESS_LISTEN_IP`: `Ingress::listeningOn()` is removed in favour of `openToLocalNetwork()` and `runsOpenToLocalNetwork()`, and a task that checks the local network through the ingress passes `Ingress::LanHttpsPort` to `check()` instead of `Ingress::HttpsPort`; 0.6 ships [standard tasks](#standard-tasks): a project that imports them drops its own copies, or keeps those it changed. Castor loads `.castor/vendor/autoload.php` on every run. Remote imports are an experimental Castor feature, and `castor --no-remote` (or `CASTOR_NO_REMOTE=1`) disables this package along with every other remote import.
 
 The package has no runtime dependency: the Castor binary provides the functions it calls, and a `conflict` on `jolicode/castor <1.9` refuses older ones. Tests that exercise these classes in the application can therefore also require it as a Composer `require-dev` from Packagist, without any version conflict.
 
@@ -54,11 +55,12 @@ use Ogmdev\CastorDevtools\Checkout;
 use Ogmdev\CastorDevtools\CurrentCheckout;
 use Ogmdev\CastorDevtools\CurrentProject;
 use Ogmdev\CastorDevtools\Doctor;
-use Ogmdev\CastorDevtools\DockerCompose;
-use Ogmdev\CastorDevtools\Environment;
-use Ogmdev\CastorDevtools\Ingress;
 use Ogmdev\CastorDevtools\Project;
 use Ogmdev\CastorDevtools\Tasks;
+
+use function Castor\import;
+
+import('composer://ogmdev/castor-devtools', file: 'tasks/standard.php');
 
 CurrentCheckout::use(Checkout::fromGit(__DIR__));
 CurrentProject::use(new Project(
@@ -70,14 +72,6 @@ CurrentProject::use(new Project(
     projectMountedServicePrefixes: ['php'],
     tasks: new Tasks(executable: 'castor'),
 ));
-
-#[AsTask(name: 'docker:start')]
-function start(?string $service = null): void
-{
-    (new Ingress)->ensureRunning();
-    (new DockerCompose)->startContainers($service);
-    (new Environment)->ensureTlsOnStart($service);
-}
 
 #[AsTask(name: 'dev:doctor')]
 function doctor(): int
@@ -103,26 +97,65 @@ Every option of `Project` but `name`, `domain` and `subdomains` has a default, t
 | `phpstanCommands`, `rectorAnalysedPaths` | Laravel paths | quality tools |
 | `testCommands` | `null` | commands of `runTests()`, `null` for those of the framework class |
 | `worktreeClonedDirectories`, `worktreeCopiedFiles`, `worktreeSymlinks` | `vendor`, `public/build`, `.env` | what `WorktreeSetup` brings from the main checkout |
-| `tasks` | `new Tasks` | task names the messages tell the developer to run |
+| `tasks` | `new Tasks` | names and descriptions of the [standard tasks](#standard-tasks), which the messages also tell the developer to run |
 | `supportContact` | `null` | who the doctor sends the developer to, if anyone |
 | `setupDocumentationUrl`, `troubleshootingDocumentationUrl` | `null` | links printed with the findings |
 | `guideSections`, `documentationLinks` | `[]` | content of `DeveloperGuide` |
 | `beforeBuild` | `null` | closure called before anything is built or pulled |
 
-### Task names
+## Standard tasks
 
-The package defines no task: `castor.php` does. The messages name the tasks to run through `Tasks`, so declare yours when they differ from the defaults:
+`tasks/standard.php` declares the tasks every project repeats, and `castor.php` imports it after `castor.composer.json` requires the package:
 
-| `Tasks` argument | Default |
-|---|---|
-| `executable` | `castor` (for instance `./castor` for [the wrapper script](#the-castor-wrapper)) |
-| `start` | `docker:start` |
-| `status` | `docker:status` |
-| `logs` | `docker:logs` |
-| `tls` | `env:tls` |
-| `hosts` | `env:hosts` |
-| `assetsDev` | `assets:dev` |
-| `doctor` | `dev:doctor` |
+```php
+use function Castor\import;
+
+import('composer://ogmdev/castor-devtools', file: 'tasks/standard.php');
+```
+
+| `Tasks` argument | Default name | Runs |
+|---|---|---|
+| `help` | `dev:help` | `DeveloperGuide::showEverydayCommands()` |
+| `start` | `docker:start` | `Ingress::ensureRunning()`, `DockerCompose::startContainers()`, `Environment::ensureTlsOnStart()`; `--service=` |
+| `stop` | `docker:stop` | `DockerCompose::stopContainers()`; `--service=` |
+| `restart` | `docker:restart` | `DockerCompose::restartContainers()`; `--service=` |
+| `status` | `docker:status` | `DockerCompose::showContainerStatus()` |
+| `logs` | `docker:logs` | `DockerCompose::streamLogs()`; `--service=`, `--tail=100`, `--follow` |
+| `rebuildContainers` | `docker:rebuild-containers` | `DockerCompose::rebuildContainers()`; `--no-cache` |
+| `tls` | `env:tls` | `Environment::enableTls()` |
+| `urls` | `env:urls` | `Environment::showUrls()` |
+| `hosts` | `env:hosts` | `Environment::applyHosts()` |
+
+`tasks/symfony-quality.php` adds `quality:check` and `quality:fix` (`qualityCheck` and `qualityFix` in `Tasks`), for a project on `ogmdev/symfony-quality-preset`: see [Quality gate](#quality-gate). Import it the same way.
+
+A task declared in `castor.php`, or in a file it imports from the project, replaces the standard task of the same name: a project that unlocks secrets before its containers start keeps its own `docker:start`. Castor loads a package after the project's own files, and keeps the last task it reads under a name, so the standard file steps aside for any name already taken instead of overriding it. `disabled` drops a standard task without replacing it:
+
+```php
+tasks: new Tasks(disabled: ['hosts', 'rebuildContainers']),
+```
+
+`default` names the standard task `castor` runs without a task name, in place of the task list:
+
+```php
+tasks: new Tasks(default: 'help'),
+```
+
+A project that replaces that task, or wants its own `assetsDev` or `doctor` task by default, marks it with `#[AsTask(default: true)]` instead: the boot fails when `default` names a task the project declares or `disabled` drops, rather than falling back to the task list.
+
+`Tasks` names the standard tasks, and the messages name them through the same arguments, so a renamed task and the message that tells the developer to run it stay in step. `executable` is the command the messages print, `castor` by default and `./castor` for [the wrapper script](#the-castor-wrapper); `assetsDev` (`assets:dev`) and `doctor` (`dev:doctor`) name tasks the project declares itself.
+
+The descriptions are in English. `descriptions` replaces them, keyed by `Tasks` argument like `disabled`, and `Tasks::FrenchDescriptions` holds a French set; `{domain}` stands for the domain of the project. A key `Tasks` does not know fails the boot, so a typo never leaves a task on:
+
+```php
+tasks: new Tasks(
+    executable: './castor',
+    descriptions: [...Tasks::FrenchDescriptions, 'start' => 'Démarre la stack et déverrouille les secrets.'],
+),
+```
+
+The standard files are remote imports: `castor --no-remote` leaves them out with the rest of the package.
+
+## Quality tools
 
 `PhpStan::run()`, `Pint::run()` and `Rector::run()` return the exit code of the tool: return it from the task, so Castor exits with it.
 
@@ -132,7 +165,18 @@ The package defines no task: `castor.php` does. The messages name the tasks to r
 
 By default every step runs, so one check reports every problem. With `stopOnFailure: true` the gate stops at the first failure and names the steps it skipped: a fix chain needs it, because the formatter must format what Rector wrote.
 
-Name the two tasks `quality:check` (read-only) and `quality:fix`: `ogmdev/symfony-quality-preset` tells coding agents to run these two by default. The snippet below formats with Pint, as a Laravel project does. With `ogmdev/symfony-quality-preset`, PHP-CS-Fixer replaces Pint, the check adds `vendor/bin/sync-agent-rules --check`, and `bin/console cache:warmup --env=dev` must run before Rector and PHPStan: add each one as a step.
+Name the two tasks `quality:check` (read-only) and `quality:fix`: `ogmdev/symfony-quality-preset` tells coding agents to run these two by default.
+
+A project on `ogmdev/symfony-quality-preset` imports them from `tasks/symfony-quality.php`. `SymfonyQualityPreset` builds both gates, every command in a one-off container of the PHP service:
+
+| Gate | Steps |
+|---|---|
+| `check()` | `php bin/console cache:warmup --env=dev --quiet`, each of `phpstanCommands`, `vendor/bin/rector process --dry-run`, `vendor/bin/php-cs-fixer fix --dry-run --diff`, `vendor/bin/sync-agent-rules --check` |
+| `fix()`, with `stopOnFailure` | the same warmup, `vendor/bin/rector process`, `vendor/bin/php-cs-fixer fix` |
+
+The warmup compiles the dev container that PHPStan and Rector read. The preset ships two PHPStan configurations: list both analyses in `phpstanCommands`, the second with `--configuration=phpstan.tests.dist.neon`.
+
+The snippet below formats with Pint, as a Laravel project does:
 
 ```php
 use Ogmdev\CastorDevtools\PhpStan;
@@ -300,7 +344,7 @@ Prefix router names with the project name: every project shares the same Traefik
 1. Pick a domain of its own under `.localhost`, such as `acme.localhost`.
 2. Label each exposed service with `local-ingress.enable: "true"` and its routers, named `<project>-<service>`.
 3. Join those services to the external `local-ingress` network, declared with `external: true`.
-4. Describe the project with `Project` in `castor.php` (name, domain, subdomains, task names), and start it with `Ingress::ensureRunning()` before `DockerCompose::startContainers()`.
+4. Describe the project with `Project` in `castor.php` (name, domain, subdomains, task names), and import the [standard tasks](#standard-tasks): their `docker:start` runs `Ingress::ensureRunning()` before `DockerCompose::startContainers()`.
 5. Run the TLS task once, then the doctor.
 
 Without Castor, a project still joins the ingress the same way: create the network once with `docker network create local-ingress`, and start the ingress with `docker compose --project-name local-ingress --file ingress/compose.yaml up -d` from a checkout of this package.
