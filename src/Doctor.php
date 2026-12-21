@@ -64,6 +64,7 @@ final readonly class Doctor
             'Local subdomains' => fn (): array => $this->environment->hostsFindings(),
             'TLS certificates' => fn (): array => $this->environment->tlsFindings(),
             'Docker' => fn (): array => $this->dockerFindings(),
+            'Image platform' => fn (): array => new HostPlatformBaseImages($this->docker)->findings(),
             'Local ingress' => fn (): array => $this->environment->ingressFindings(),
             'Ingress routes' => fn (): array => $this->environment->routingFindings(),
             'Stack vhosts' => fn (): array => $this->environment->vhostFindings(),

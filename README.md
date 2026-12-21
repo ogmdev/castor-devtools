@@ -102,6 +102,8 @@ Every option of `Project` but `name`, `domain` and `subdomains` has a default, t
 | `setupDocumentationUrl`, `troubleshootingDocumentationUrl` | `null` | links printed with the findings |
 | `guideSections`, `documentationLinks` | `[]` | content of `DeveloperGuide` |
 | `beforeBuild` | `null` | closure called before anything is built or pulled |
+| `baseImagePlatformGuard` | `BaseImagePlatformGuard::Warn` | checks that the base images fit the platform of the Docker engine; `Off` builds as Compose does: see [Base images and the engine platform](#base-images-and-the-engine-platform) |
+| `hostPlatformBaseImagesCommand` | `null` | command that rebuilds the base images locally, offered when the registry does not publish them for the engine |
 
 ## Standard tasks
 
@@ -298,7 +300,7 @@ function doctor(): int
 
 `Doctor::run()` walks through the checks, draws an elephant that leaves one footprint per check (coloured by its result) in an interactive terminal, then prints only what needs a gesture: the finding, the fix, the time it takes and the documentation. It changes nothing on the stack, and returns `1` when something blocks.
 
-The generic checks come first: local subdomains, TLS certificates, Docker, the local ingress and the stack vhosts. A project adds its own after them, or replaces them:
+The generic checks come first: local subdomains, TLS certificates, Docker, the platform of the built images, the local ingress and the stack vhosts. A project adds its own after them, or replaces them:
 
 ```php
 (new Doctor(steps: [
@@ -309,6 +311,29 @@ The generic checks come first: local subdomains, TLS certificates, Docker, the l
 ```
 
 A step returns a list of `Finding`. A finding with `halts: true` stops the walk, for the checks that make every later one meaningless. When `supportContact` is set, the report ends with a plain text summary to hand over to that contact.
+
+## Base images and the engine platform
+
+A base image published for one platform only, amd64 for instance, still builds on an arm64 engine: Compose takes it without a word, and the project image runs under emulation. `docker compose build --check` reports it as the BuildKit rule `InvalidBaseImagePlatform`, without building anything, and the package reads it:
+
+- `DockerCompose::rebuildContainers()` checks the base images with `--pull` first. When the registry serves one for another platform only, it still pulls every other service, builds the services on that base without `--pull` when the local image of the same tag fits the engine, and says which local base it used and when it was built. Where no local base fits either, it builds as before and says so. When the check itself fails, a registry refusing the credentials for instance, it says so and builds as before.
+- Before `up` and `run`, which build a missing image, the services whose image is missing are checked without `--pull`, and a mismatch is reported: on start, on a one-off command, before `exec` starts a stopped service, and for the services of a profile.
+- The doctor reports a built image whose platform differs from the engine.
+
+Each message offers `hostPlatformBaseImagesCommand` in an interactive terminal, and only prints it otherwise; without it, it points to `troubleshootingDocumentationUrl`. The package runs the command as given and knows nothing of what it builds:
+
+```php
+$buildScript = getenv('BASE_IMAGES_BUILD_SCRIPT');
+
+CurrentProject::use(new Project(
+    name: 'acme',
+    domain: 'acme.localhost',
+    subdomains: ['app'],
+    hostPlatformBaseImagesCommand: is_string($buildScript) && is_file($buildScript) ? [$buildScript] : null,
+));
+```
+
+On an engine whose platform the base images are published for, the check finds nothing and the builds run as before. `baseImagePlatformGuard: BaseImagePlatformGuard::Off` removes the checks.
 
 ## The shared ingress
 

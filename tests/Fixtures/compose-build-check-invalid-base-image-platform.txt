@@ -1,0 +1,49 @@
+#1 [internal] load local bake definitions
+#1 reading from stdin 1.06kB done
+#1 DONE 0.0s
+
+#2 [php internal] load build definition from Dockerfile
+#2 transferring dockerfile: 415B done
+#2 DONE 0.1s
+
+#3 [database internal] load build definition from Dockerfile
+#3 transferring dockerfile: 904B done
+#3 DONE 0.1s
+
+#4 [database internal] load metadata for postgres:18-alpine
+#4 DONE 0.2s
+
+#5 [php internal] load metadata for registry.example/acme/php-base-dev:8.5
+#5 ...
+
+#6 [database internal] load .dockerignore
+#6 transferring context: 50B done
+#6 DONE 0.0s
+
+#5 [php internal] load metadata for registry.example/acme/php-base-dev:8.5
+#5 ...
+
+#7 [auth] acme/php-base-dev:pull token for registry.example
+#7 DONE 0.0s
+
+#5 [php internal] load metadata for registry.example/acme/php-base-dev:8.5
+#5 DONE 2.0s
+database
+
+Check complete, no warnings found.
+
+php
+
+Check complete, 1 warning has been found!
+
+WARNING: InvalidBaseImagePlatform
+Base image registry.example/acme/php-base-dev:8.5 was pulled with platform "linux/amd64", expected "linux/arm64" for current build
+/home/dev/acme/docker/php/Dockerfile:1
+--------------------
+   1 | >>> FROM registry.example/acme/php-base-dev:8.5
+   2 |     USER root
+   3 |     RUN adduser -D app
+--------------------
+
+#6 [php internal] load .dockerignore
+#6 CACHED

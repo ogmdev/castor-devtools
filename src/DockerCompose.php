@@ -42,6 +42,7 @@ final readonly class DockerCompose
     public function startContainers(?string $service = null, array $environment = [], array $forceRecreate = []): void
     {
         $this->project->warnBeforeBuild();
+        new HostPlatformBaseImages($this)->warnBeforeImplicitBuild();
 
         SecretEnvironment::runWithoutCastorPrintingIt($this->buildStartContainersCommand($service, $forceRecreate), $environment, InteractiveContext::whenSupported());
 
@@ -107,13 +108,42 @@ final readonly class DockerCompose
     {
         $this->project->warnBeforeBuild();
 
-        $servicesToPull = $this->servicesWhoseImageIsNotBuilt(capture($this->buildConfigCommand()));
+        $composeConfig = capture($this->buildConfigCommand());
+        $servicesToPull = $this->servicesWhoseImageIsNotBuilt($composeConfig);
 
         if ($servicesToPull !== []) {
             run($this->buildPullServicesCommand($servicesToPull));
         }
 
-        run($this->buildRebuildImagesCommand($noCache));
+        foreach (new HostPlatformBaseImages($this)->rebuildCommands($composeConfig, $noCache) as $command) {
+            run($command);
+        }
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function builtImagesByService(string $composeConfigJson): array
+    {
+        $decoded = json_decode($composeConfigJson, true);
+        $projectName = is_array($decoded) && is_string($decoded['name'] ?? null) ? $decoded['name'] : null;
+        $services = is_array($decoded) && is_array($decoded['services'] ?? null) ? $decoded['services'] : [];
+
+        $images = [];
+
+        foreach ($services as $name => $service) {
+            if (! is_string($name) || ! is_array($service) || ! isset($service['build'])) {
+                continue;
+            }
+
+            if (is_string($service['image'] ?? null)) {
+                $images[$name] = $service['image'];
+            } elseif ($projectName !== null) {
+                $images[$name] = $projectName.'-'.$name;
+            }
+        }
+
+        return $images;
     }
 
     /**
@@ -156,6 +186,8 @@ final readonly class DockerCompose
 
     public function startProfiledService(string $profile, string $service): void
     {
+        new HostPlatformBaseImages($this)->warnBeforeImplicitBuild($profile);
+
         run($this->buildProfiledComposeCommand($profile, ['up', '-d', $service]));
     }
 
@@ -164,6 +196,8 @@ final readonly class DockerCompose
      */
     public function runProfiledOneOffCommand(string $profile, string $service, array $command, ?string $user = null): void
     {
+        new HostPlatformBaseImages($this)->warnBeforeImplicitBuild($profile);
+
         run($this->buildProfiledRunCommand($profile, $service, $command, $user));
     }
 
@@ -268,6 +302,7 @@ final readonly class DockerCompose
     {
         $this->ensureDockerDaemonIsRunning();
         $this->project->warnBeforeBuild();
+        new HostPlatformBaseImages($this)->warnBeforeImplicitBuild();
 
         if (! $suppressCastorError) {
             run($this->buildRunCommand($service, $command, $environment));
@@ -389,14 +424,16 @@ final readonly class DockerCompose
     }
 
     /**
+     * @param  list<string>  $services
      * @return list<string>
      */
-    public function buildRebuildImagesCommand(bool $noCache = false): array
+    public function buildRebuildImagesCommand(bool $noCache = false, bool $pull = true, array $services = []): array
     {
         return $this->buildComposeCommand([
             'build',
-            '--pull',
+            ...($pull ? ['--pull'] : []),
             ...($noCache ? ['--no-cache'] : []),
+            ...$services,
         ]);
     }
 
@@ -496,6 +533,8 @@ final readonly class DockerCompose
         if ($this->isServiceRunning($service)) {
             return;
         }
+
+        new HostPlatformBaseImages($this)->warnBeforeImplicitBuild();
 
         $exitCode = $this->commandExitCode($this->buildStartServiceCommand($service));
 

@@ -23,6 +23,7 @@ final readonly class Project
      * @param  array<string, string>  $worktreeSymlinks
      * @param  array<string, list<string>>  $guideSections
      * @param  array<string, string>  $documentationLinks
+     * @param  list<string>|null  $hostPlatformBaseImagesCommand
      */
     public function __construct(
         public string $name,
@@ -52,6 +53,8 @@ final readonly class Project
         public string $containerShell = 'sh',
         public string $npmCacheDirectory = 'storage/docker/cache/npm',
         public ?string $supportContact = null,
+        public BaseImagePlatformGuard $baseImagePlatformGuard = BaseImagePlatformGuard::Warn,
+        public ?array $hostPlatformBaseImagesCommand = null,
     ) {
         $this->tasks = $tasks ?? new Tasks;
     }
