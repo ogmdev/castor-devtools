@@ -24,6 +24,7 @@ final readonly class Project
      * @param  array<string, list<string>>  $guideSections
      * @param  array<string, string>  $documentationLinks
      * @param  list<string>|null  $hostPlatformBaseImagesCommand
+     * @param  list<string>  $consumerServices
      */
     public function __construct(
         public string $name,
@@ -55,6 +56,8 @@ final readonly class Project
         public ?string $supportContact = null,
         public BaseImagePlatformGuard $baseImagePlatformGuard = BaseImagePlatformGuard::Warn,
         public ?array $hostPlatformBaseImagesCommand = null,
+        public bool $frankenPhpWorkerMode = false,
+        public array $consumerServices = [],
     ) {
         $this->tasks = $tasks ?? new Tasks;
     }

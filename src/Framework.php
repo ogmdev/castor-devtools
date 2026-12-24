@@ -30,6 +30,7 @@ abstract readonly class Framework
     public function clearCache(): void
     {
         $this->runConsoleCommand($this->cacheClearArguments(), tty: false);
+        $this->docker->reloadLongRunningProcesses();
     }
 
     /**

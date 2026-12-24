@@ -15,6 +15,10 @@ use function Castor\run;
 
 final readonly class DockerCompose
 {
+    private const string FrankenPhpWorkersRestartUrl = 'http://localhost:2019/frankenphp/workers/restart';
+
+    private const int FrankenPhpWorkersRestartTimeout = 60;
+
     private Checkout $checkout;
 
     private Project $project;
@@ -95,6 +99,67 @@ final readonly class DockerCompose
         foreach ($this->nginxServicesFor($service) as $nginxService) {
             run($this->buildNginxReloadCommand($nginxService), context()->withAllowFailure()->withQuiet());
         }
+    }
+
+    public function reloadLongRunningProcesses(): void
+    {
+        $runningServices = array_values(array_filter(
+            $this->longRunningServices(),
+            fn (string $service): bool => $this->listsService($service, $this->outputOrReloadWarning($this->buildRunningServicesCommand($service))),
+        ));
+
+        foreach ($this->buildLongRunningReloadCommands($runningServices) as $command) {
+            $this->outputOrReloadWarning($command);
+        }
+    }
+
+    /**
+     * @param  list<string>  $runningServices
+     * @return list<list<string>>
+     */
+    public function buildLongRunningReloadCommands(array $runningServices): array
+    {
+        $running = array_intersect($this->longRunningServices(), $runningServices);
+        $consumers = array_values(array_intersect($running, $this->project->consumerServices));
+        $commands = in_array($this->phpService(), $running, true) ? [$this->buildFrankenPhpWorkersRestartCommand()] : [];
+
+        if ($consumers !== []) {
+            $commands[] = $this->buildComposeCommand(['restart', ...$consumers]);
+        }
+
+        return $commands;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function buildFrankenPhpWorkersRestartCommand(): array
+    {
+        return $this->buildComposeCommand([
+            'exec',
+            '-T',
+            $this->phpService(),
+            'curl',
+            '--silent',
+            '--show-error',
+            '--fail',
+            '--max-time',
+            (string) self::FrankenPhpWorkersRestartTimeout,
+            '--request',
+            'POST',
+            self::FrankenPhpWorkersRestartUrl,
+        ]);
+    }
+
+    /**
+     * @param  list<string>  $command
+     */
+    public function longRunningReloadFailureMessage(array $command, string $output): string
+    {
+        return implode(PHP_EOL, [
+            sprintf('"%s" failed: the running processes may still hold the previous code and container.', implode(' ', $command)),
+            $output === '' ? '(the command printed nothing)' : $output,
+        ]);
     }
 
     public function pullImages(): void
@@ -519,6 +584,21 @@ final readonly class DockerCompose
         return $options;
     }
 
+    /**
+     * @return list<string>
+     */
+    private function longRunningServices(): array
+    {
+        if ($this->checkout->isWorktree()) {
+            return [];
+        }
+
+        return [
+            ...($this->project->frankenPhpWorkerMode ? [$this->phpService()] : []),
+            ...$this->project->consumerServices,
+        ];
+    }
+
     private function ensureDockerDaemonIsRunning(): void
     {
         if ($this->commandExitCode($this->buildDockerInfoCommand()) === 0) {
@@ -552,9 +632,28 @@ final readonly class DockerCompose
      */
     private function isServiceRunning(string $service): bool
     {
-        $runningServices = array_filter(explode(PHP_EOL, $this->commandOutput($this->buildRunningServicesCommand($service))));
+        return $this->listsService($service, $this->commandOutput($this->buildRunningServicesCommand($service)));
+    }
 
-        return in_array($service, $runningServices, true);
+    private function listsService(string $service, string $output): bool
+    {
+        return in_array($service, explode(PHP_EOL, $output), true);
+    }
+
+    /**
+     * @param  list<string>  $command
+     */
+    private function outputOrReloadWarning(array $command): string
+    {
+        $process = run($command, context()->withAllowFailure()->withQuiet());
+
+        if ($process->isSuccessful()) {
+            return trim($process->getOutput());
+        }
+
+        io()->warning($this->longRunningReloadFailureMessage($command, trim($process->getOutput()."\n".$process->getErrorOutput())));
+
+        return '';
     }
 
     /**

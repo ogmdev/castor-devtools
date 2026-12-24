@@ -61,6 +61,32 @@ test('nginx reloads follow a restart of its php service or of the whole stack on
         ->and(compose()->buildNginxReloadCommand('nginx'))->toBe(['docker', 'compose', 'exec', '-T', 'nginx', 'nginx', '-s', 'reload']);
 });
 
+test('a reload restarts the frankenphp workers and the consumers that run, and leaves the stopped ones stopped', function (): void {
+    $docker = new DockerCompose(sampleProject(['frankenPhpWorkerMode' => true, 'consumerServices' => ['php-async', 'php-scheduler', 'php-events']]), Checkout::main('/home/dev/acme'));
+    $workersRestart = [
+        'docker', 'compose', 'exec', '-T', 'php-app',
+        'curl', '--silent', '--show-error', '--fail', '--max-time', '60', '--request', 'POST', 'http://localhost:2019/frankenphp/workers/restart',
+    ];
+
+    expect($docker->buildLongRunningReloadCommands(['php-app', 'php-async', 'php-scheduler', 'nginx']))->toBe([
+        $workersRestart,
+        ['docker', 'compose', 'restart', 'php-async', 'php-scheduler'],
+    ])
+        ->and($docker->buildLongRunningReloadCommands(['php-app']))->toBe([$workersRestart])
+        ->and($docker->buildLongRunningReloadCommands([]))->toBe([]);
+});
+
+test('a project that declares neither worker mode nor consumers reloads nothing', function (): void {
+    expect(compose()->buildLongRunningReloadCommands(['php-app', 'nginx']))->toBe([]);
+});
+
+test('a reload from a worktree spares the processes that serve the main checkout', function (): void {
+    $worktree = Checkout::fromGitPaths('/home/dev/acme/.git', '/home/dev/acme/.git/worktrees/feature', '/home/dev/acme/.claude/worktrees/feature');
+    $docker = new DockerCompose(sampleProject(['frankenPhpWorkerMode' => true, 'consumerServices' => ['php-async']]), $worktree);
+
+    expect($docker->buildLongRunningReloadCommands(['php-app', 'php-async']))->toBe([]);
+});
+
 test('only the configured service prefixes receive the worktree directory', function (): void {
     expect(compose()->mountsProjectAsWorkingDirectory('php-app'))->toBeTrue()
         ->and(compose()->mountsProjectAsWorkingDirectory('test-php-app'))->toBeTrue()
