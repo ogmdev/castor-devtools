@@ -23,7 +23,7 @@ The package needs Castor 1.9 or later. Castor installs it from `castor.composer.
 }
 ```
 
-Run `castor composer update` once and commit `castor.composer.lock`. A project installed before the package was on Packagist declares a `vcs` repository for it: remove that `repositories` entry, run `castor composer update ogmdev/castor-devtools` and commit the lock file, so Composer stops querying GitHub for it. To move a project to a newer minor version, raise the constraint in `castor.composer.json`, run `castor composer update` again and commit the lock file: 0.3 adds `Project::symfony()`, `SymfonyApp` and `testCommands`, and `runArtisanCommand()` now allocates a terminal when Castor runs in one; 0.4 adds `LocalNetwork` (see [The local network](#the-local-network)); 0.5 serves the local network on a `lan` entrypoint of its own, on port 8444, and keeps ports 8000 and 8443 on `LOCAL_INGRESS_LISTEN_IP`: `Ingress::listeningOn()` is removed in favour of `openToLocalNetwork()` and `runsOpenToLocalNetwork()`, and a task that checks the local network through the ingress passes `Ingress::LanHttpsPort` to `check()` instead of `Ingress::HttpsPort`; 0.5.5 ships [standard tasks](#standard-tasks): a project that imports them drops its own copies, or keeps those it changed; 0.6 checks the base images against the platform of the Docker engine (see [Base images and the engine platform](#base-images-and-the-engine-platform)): `rebuildContainers()` keeps a local base image the registry does not publish for the engine, and the doctor gains an `Image platform` step. Castor loads `.castor/vendor/autoload.php` on every run. Remote imports are an experimental Castor feature, and `castor --no-remote` (or `CASTOR_NO_REMOTE=1`) disables this package along with every other remote import.
+Run `castor composer update` once and commit `castor.composer.lock`. A project installed before the package was on Packagist declares a `vcs` repository for it: remove that `repositories` entry, run `castor composer update ogmdev/castor-devtools` and commit the lock file, so Composer stops querying GitHub for it. To move a project to a newer minor version, raise the constraint in `castor.composer.json`, run `castor composer update` again and commit the lock file: 0.3 adds `Project::symfony()`, `SymfonyApp` and `testCommands`, and `runArtisanCommand()` now allocates a terminal when Castor runs in one; 0.4 adds `LocalNetwork` (see [The local network](#the-local-network)); 0.5 serves the local network on a `lan` entrypoint of its own, on port 8444, and keeps ports 8000 and 8443 on `LOCAL_INGRESS_LISTEN_IP`: `Ingress::listeningOn()` is removed in favour of `openToLocalNetwork()` and `runsOpenToLocalNetwork()`, and a task that checks the local network through the ingress passes `Ingress::LanHttpsPort` to `check()` instead of `Ingress::HttpsPort`; 0.5.5 ships [standard tasks](#standard-tasks): a project that imports them drops its own copies, or keeps those it changed; 0.6 checks the base images against the platform of the Docker engine (see [Base images and the engine platform](#base-images-and-the-engine-platform)): `rebuildContainers()` keeps a local base image the registry does not publish for the engine, and the doctor gains an `Image platform` step; 0.7 reloads the FrankenPHP workers and the consumers a project declares (see [Long-running processes](#long-running-processes)), and the doctor reports a PHP fatal error served behind a 200. Castor loads `.castor/vendor/autoload.php` on every run. Remote imports are an experimental Castor feature, and `castor --no-remote` (or `CASTOR_NO_REMOTE=1`) disables this package along with every other remote import.
 
 The package has no runtime dependency: the Castor binary provides the functions it calls, and a `conflict` on `jolicode/castor <1.9` refuses older ones. Tests that exercise these classes in the application can therefore also require it as a Composer `require-dev` from Packagist, without any version conflict.
 
@@ -213,7 +213,7 @@ function quality_fix(): int
 | Method | Laravel | Symfony |
 |---|---|---|
 | `runConsoleCommand()`, `captureConsoleCommand()`, `buildConsoleCommand()` | `php artisan …` | `php bin/console …` |
-| `clearCache()` | `php artisan optimize:clear` | `php bin/console cache:clear` |
+| `clearCache()`, then the [reload](#long-running-processes) of what the project declares | `php artisan optimize:clear` | `php bin/console cache:clear` |
 | `runTests()`, `buildTestCommands()` | `php artisan config:clear`, then `php artisan test --compact --parallel …` | `php bin/phpunit …` |
 | `openPhpShell()` | the container shell | the container shell |
 
@@ -274,6 +274,22 @@ services:
 
 `restart` starts the worker again each time `--time-limit` ends it. `depends_on` holds it back until `php` is healthy, when the entrypoint installs dependencies and runs migrations for every `php` command, as symfony-docker's does.
 
+### Long-running processes
+
+FrankenPHP in worker mode and a Messenger consumer keep the compiled container in memory. `cache:clear` deletes its directory and `composer install` runs `cache:clear`: until they restart, those processes serve the previous wiring, then fail on the files that are gone, often with a PHP fatal error behind a 200. The file watcher of FrankenPHP only sees the paths it is given, rarely `var/cache`. Declare them:
+
+```php
+CurrentProject::use(Project::symfony(
+    name: 'acme',
+    domain: 'acme.localhost',
+    subdomains: ['app'],
+    frankenPhpWorkerMode: true,
+    consumerServices: ['messenger', 'scheduler'],
+));
+```
+
+`clearCache()` then ends with `DockerCompose::reloadLongRunningProcesses()`; call it yourself at the end of an install task, or of any task that clears the cache another way. It restarts the workers through Caddy's admin endpoint, on port 2019 of the PHP service, whose image must hold `curl`, and restarts the consumers. A stopped service stays stopped, a failure is a warning, as is a declared service Compose does not know, and nothing is reloaded from a worktree, since those processes serve the main checkout.
+
 `asset-map:compile` writes `manifest.json`, `importmap.json` and `entrypoint.*.json` to `public/assets`, and AssetMapper reads them in every environment: once they exist, pages load the compiled copies and no longer see changes under `assets/`. `AssetMapper::verifyCompilation()` compiles with `--env=prod --no-debug` in the PHP service, then deletes, even when the compilation fails, the files the compilation added and those compiled manifests; the files that were already in the directory stay. It fails when no manifest remains to delete, as when the project compiles to another directory: pass it as `compiledAssetsDirectory` when `framework.asset_mapper.public_prefix` or the public directory differ. The PHP service holds the development dependencies, so a compilation that passes there can still fail in an image built without them.
 
 A doctor step reports compiled manifests left behind. Run from a worktree, it checks the main checkout, whose pages the stack serves, and the worktree, whose files the commands run from it read:
@@ -300,7 +316,7 @@ function doctor(): int
 
 `Doctor::run()` walks through the checks, draws an elephant that leaves one footprint per check (coloured by its result) in an interactive terminal, then prints only what needs a gesture: the finding, the fix, the time it takes and the documentation. It changes nothing on the stack, and returns `1` when something blocks.
 
-The generic checks come first: local subdomains, TLS certificates, Docker, the platform of the built images, the local ingress and the stack vhosts. A project adds its own after them, or replaces them:
+The generic checks come first: local subdomains, TLS certificates, Docker, the platform of the built images, the local ingress and the stack vhosts, where a page that is a PHP fatal error blocks even behind a 200. A project adds its own after them, or replaces them:
 
 ```php
 (new Doctor(steps: [
