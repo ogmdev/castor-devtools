@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use Ogmdev\CastorDevtools\Assets;
 use Ogmdev\CastorDevtools\Environment;
+use Ogmdev\CastorDevtools\FindingSeverity;
 use Ogmdev\CastorDevtools\Ingress;
+use Ogmdev\CastorDevtools\VhostAnswer;
 
 /**
  * @param  array<string, mixed>  $overrides
@@ -45,6 +47,38 @@ test('probes reach the vhost on the loopback with the host header a browser send
         '--header', 'Host: app.acme.localhost:8000', 'http://127.0.0.1:8000',
     ])
         ->and(environment()->buildHttpsCheckCommand('www'))->toContain('--resolve', 'www.acme.localhost:8443:127.0.0.1', 'https://www.acme.localhost:8443');
+});
+
+test('a php fatal error behind a 200 is told from a page that answers', function (): void {
+    $descriptions = array_map(static fn (string $output): string => VhostAnswer::fromCurl($output)->describe(), [
+        'html errors' => "<br />\n<b>Fatal error</b>:  Uncaught TypeError: App\\Provider::__construct()\n200",
+        'text errors' => "PHP Fatal error:  Uncaught TypeError\n\nFatal error: Uncaught TypeError\n500",
+        'a page quoting one' => "<p>What does \"Fatal error: Uncaught\" mean?</p>\n200",
+        'no body' => "\n302",
+        'status alone' => '301',
+        'no answer' => "\n000",
+    ]);
+
+    expect($descriptions)->toBe([
+        'html errors' => 'HTTP 200, with a PHP fatal error in the page',
+        'text errors' => 'HTTP 500, with a PHP fatal error in the page',
+        'a page quoting one' => 'HTTP 200',
+        'no body' => 'HTTP 302',
+        'status alone' => 'HTTP 301',
+        'no answer' => 'unreachable',
+    ]);
+});
+
+test('the doctor blocks on a vhost whose page is a php fatal error', function (): void {
+    $findings = environment()->vhostFindingsFor([
+        'app' => VhostAnswer::fromCurl("<b>Fatal error</b>:  Uncaught\n200"),
+        'www' => VhostAnswer::fromCurl("\n000"),
+        'api' => VhostAnswer::fromCurl("ok\n200"),
+    ]);
+
+    expect(array_column($findings, 'severity'))->toBe([FindingSeverity::Blocking, FindingSeverity::Blocking])
+        ->and(array_column($findings, 'detail'))->toBe(['no answer from: www.', 'PHP fatal error in the page of: app.'])
+        ->and($findings[1]->remedy)->toContain('docker:logs --service=php-app');
 });
 
 test('certificates and dynamic files are named after the project domain', function (): void {

@@ -449,31 +449,27 @@ final readonly class Environment
         }
 
         $subdomains = $this->routedSubdomains();
-        $statuses = $this->probeAll($this->buildHttpsCheckCommand(...), $subdomains);
-        $unreachable = array_values(array_filter(
-            $subdomains,
-            static fn (string $subdomain, int $index): bool => in_array($statuses[$index], ['', '000'], true),
-            ARRAY_FILTER_USE_BOTH,
-        ));
 
-        if ($unreachable === []) {
-            return [Finding::ok('Stack vhosts', sprintf('all %d subdomains answer over https.', count($subdomains)))];
+        return $this->vhostFindingsFor(array_combine($subdomains, $this->probeAll($this->buildHttpsCheckCommand(...), $subdomains)));
+    }
+
+    /**
+     * @param  array<string, VhostAnswer>  $answersBySubdomain
+     * @return list<Finding>
+     */
+    public function vhostFindingsFor(array $answersBySubdomain): array
+    {
+        $unreachable = array_keys(array_filter($answersBySubdomain, static fn (VhostAnswer $answer): bool => ! $answer->isReachable()));
+        $failing = array_keys(array_filter($answersBySubdomain, static fn (VhostAnswer $answer): bool => $answer->showsPhpFatalError));
+
+        if ($unreachable === [] && $failing === []) {
+            return [Finding::ok('Stack vhosts', sprintf('all %d subdomains answer over https.', count($answersBySubdomain)))];
         }
 
-        $allDown = count($unreachable) === count($subdomains);
-
-        return [new Finding(
-            subject: 'Stack vhosts',
-            severity: FindingSeverity::Blocking,
-            detail: $allDown
-                ? 'no subdomain answers: the stack is not running.'
-                : sprintf('no answer from: %s.', implode(', ', $unreachable)),
-            remedy: $allDown
-                ? sprintf('Start the stack with "%s".', $this->project->task($this->project->tasks->start))
-                : sprintf('Inspect the service with "%s", then "%s".', $this->project->task($this->project->tasks->status), $this->project->task($this->project->tasks->logs, '--service=...')),
-            effort: $allDown ? 'one command, a few minutes on the first start' : 'a few minutes',
-            documentationUrl: $this->project->troubleshootingDocumentationUrl,
-        )];
+        return [
+            ...($unreachable === [] ? [] : [$this->unreachableVhostsFinding($unreachable, count($answersBySubdomain))]),
+            ...($failing === [] ? [] : [$this->phpFatalErrorFinding($failing)]),
+        ];
     }
 
     public function showDoctor(): void
@@ -556,7 +552,7 @@ final readonly class Environment
 
     public function httpsStatus(string $subdomain, int $timeout = self::ProbeTimeout): string
     {
-        return $this->probe($this->buildHttpsCheckCommand($subdomain, $timeout));
+        return VhostAnswer::fromCurl($this->probe($this->buildHttpsCheckCommand($subdomain, $timeout)))->status;
     }
 
     public function isSubdomainServing(string $subdomain): bool
@@ -575,10 +571,8 @@ final readonly class Environment
             '--insecure',
             '--resolve',
             sprintf('%s:%d:127.0.0.1', $this->hostName($subdomain), Ingress::HttpsPort),
-            '--output',
-            '/dev/null',
             '--write-out',
-            '%{http_code}',
+            VhostAnswer::CurlFormat,
             '--max-time',
             (string) $timeout,
             $this->httpsServiceUrl($subdomain),
@@ -688,6 +682,46 @@ final readonly class Environment
     }
 
     /**
+     * @param  list<string>  $failing
+     */
+    private function phpFatalErrorFinding(array $failing): Finding
+    {
+        return new Finding(
+            subject: 'Stack vhosts',
+            severity: FindingSeverity::Blocking,
+            detail: sprintf('PHP fatal error in the page of: %s.', implode(', ', $failing)),
+            remedy: sprintf(
+                'Read it with "%s". When it names a compiled container, clear the cache, then run "%s".',
+                $this->project->task($this->project->tasks->logs, '--service='.$this->project->phpService),
+                $this->project->task($this->project->tasks->restart, '--service='.$this->project->phpService),
+            ),
+            effort: 'a few minutes',
+            documentationUrl: $this->project->troubleshootingDocumentationUrl,
+        );
+    }
+
+    /**
+     * @param  list<string>  $unreachable
+     */
+    private function unreachableVhostsFinding(array $unreachable, int $subdomainCount): Finding
+    {
+        $allDown = count($unreachable) === $subdomainCount;
+
+        return new Finding(
+            subject: 'Stack vhosts',
+            severity: FindingSeverity::Blocking,
+            detail: $allDown
+                ? 'no subdomain answers: the stack is not running.'
+                : sprintf('no answer from: %s.', implode(', ', $unreachable)),
+            remedy: $allDown
+                ? sprintf('Start the stack with "%s".', $this->project->task($this->project->tasks->start))
+                : sprintf('Inspect the service with "%s", then "%s".', $this->project->task($this->project->tasks->status), $this->project->task($this->project->tasks->logs, '--service=...')),
+            effort: $allDown ? 'one command, a few minutes on the first start' : 'a few minutes',
+            documentationUrl: $this->project->troubleshootingDocumentationUrl,
+        );
+    }
+
+    /**
      * @return list<string>
      */
     private function routedSubdomains(): array
@@ -704,22 +738,22 @@ final readonly class Environment
      */
     private function showProbes(callable $url, callable $command): void
     {
-        $statuses = $this->probeAll($command, $this->project->subdomains);
+        $answers = $this->probeAll($command, $this->project->subdomains);
 
         foreach ($this->project->subdomains as $index => $subdomain) {
-            io()->writeln(sprintf('  %-12s %s → %s', $subdomain, $url($subdomain), $this->describeStatus($statuses[$index])));
+            io()->writeln(sprintf('  %-12s %s → %s', $subdomain, $url($subdomain), $answers[$index]->describe()));
         }
     }
 
     /**
      * @param  callable(string): list<string>  $command
      * @param  list<string>  $subdomains
-     * @return list<string>
+     * @return list<VhostAnswer>
      */
     private function probeAll(callable $command, array $subdomains): array
     {
         return array_values(parallel(...array_map(
-            fn (string $subdomain): callable => fn (): string => $this->probe($command($subdomain)),
+            fn (string $subdomain): callable => fn (): VhostAnswer => VhostAnswer::fromCurl($this->probe($command($subdomain))),
             $subdomains,
         )));
     }
@@ -730,11 +764,6 @@ final readonly class Environment
     private function probe(array $command): string
     {
         return trim(run($command, context()->withAllowFailure()->withQuiet())->getOutput());
-    }
-
-    private function describeStatus(string $status): string
-    {
-        return $status === '' || $status === '000' ? 'unreachable' : 'HTTP '.$status;
     }
 
     private function slug(): string
