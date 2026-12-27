@@ -492,7 +492,7 @@ final readonly class DockerCompose
         return sprintf(
             'Docker is reachable, but the service "%s" could not be started. Run "%s", then run the command again.',
             $service,
-            $this->project->task($this->project->tasks->start),
+            $this->project->task(TaskKey::Start),
         );
     }
 
@@ -501,7 +501,7 @@ final readonly class DockerCompose
         return sprintf(
             'The Docker service "%s" is still stopped after the automatic start. Check it with "%s".',
             $service,
-            $this->project->task($this->project->tasks->status),
+            $this->project->task(TaskKey::Status),
         );
     }
 

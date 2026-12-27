@@ -149,7 +149,7 @@ final readonly class AssetMapper
             subject: $subject,
             severity: FindingSeverity::Warning,
             detail: sprintf('%s exist in %s, so %s load the compiled copies and ignore later changes under assets/.', implode(', ', $files), $checkout->workingDirectory(), $readers),
-            remedy: sprintf('With the stack running ("%s"), delete them with "%s".', $this->project->task($this->project->tasks->start), self::shellLine($removeCommand)),
+            remedy: sprintf('With the stack running ("%s"), delete them with "%s".', $this->project->task(TaskKey::Start), self::shellLine($removeCommand)),
             effort: 'one command, a few seconds',
             documentationUrl: $this->project->troubleshootingDocumentationUrl,
         );

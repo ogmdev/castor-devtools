@@ -258,7 +258,7 @@ final readonly class LocalNetwork
      */
     public function issueCertificate(?array $names = null): array
     {
-        $this->ensureBinary('mkcert', sprintf('mkcert is missing: run "%s" first, it installs mkcert and its authority.', $this->project->task($this->project->tasks->tls)));
+        $this->ensureBinary('mkcert', sprintf('mkcert is missing: run "%s" first, it installs mkcert and its authority.', $this->project->task(TaskKey::Tls)));
         $this->ensureBinary('openssl', 'openssl is missing: it converts the certificate to the p12 the Symfony CLI reads.');
         $this->ingress->ensureDataDirectories();
 
@@ -372,7 +372,7 @@ final readonly class LocalNetwork
     public function startTraefik(): void
     {
         if (! $this->ingress->isRunning()) {
-            throw new RuntimeException(sprintf('The local ingress is stopped: start the stack with "%s" first.', $this->project->task($this->project->tasks->start)));
+            throw new RuntimeException(sprintf('The local ingress is stopped: start the stack with "%s" first.', $this->project->task(TaskKey::Start)));
         }
 
         $service = $this->routedService($this->routing->runningContainers()) ?? throw new RuntimeException($this->missingServiceAdvice());

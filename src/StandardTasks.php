@@ -43,8 +43,8 @@ final readonly class StandardTasks
             return true;
         }
 
-        $key = $descriptor->function->getShortName();
-        $name = $this->project->tasks->names()[$key] ?? throw new LogicException(sprintf('The standard task %s() has no name in Tasks.', $descriptor->function->getName()));
+        $key = TaskKey::tryFrom($descriptor->function->getShortName()) ?? throw new LogicException(sprintf('The standard task %s() has no name in Tasks.', $descriptor->function->getName()));
+        $name = $this->project->tasks->name($key);
 
         if ($this->project->tasks->isDisabled($key)) {
             return false;
@@ -64,7 +64,7 @@ final readonly class StandardTasks
         $descriptor->taskAttribute->description = str_replace(
             self::DomainPlaceholder,
             $this->project->domain,
-            $this->project->tasks->descriptions[$key] ?? $descriptor->taskAttribute->description,
+            $this->project->tasks->descriptions[$key->value] ?? $descriptor->taskAttribute->description,
         );
 
         return true;

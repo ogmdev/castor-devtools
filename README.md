@@ -144,7 +144,7 @@ tasks: new Tasks(default: 'help'),
 
 A project that replaces that task, or wants its own `assetsDev` or `doctor` task by default, marks it with `#[AsTask(default: true)]` instead: the boot fails when `default` names a task the project declares or `disabled` drops, rather than falling back to the task list.
 
-`Tasks` names the standard tasks, and the messages name them through the same arguments, so a renamed task and the message that tells the developer to run it stay in step. `executable` is the command the messages print, `castor` by default and `./castor` for [the wrapper script](#the-castor-wrapper); `assetsDev` (`assets:dev`) and `doctor` (`dev:doctor`) name tasks the project declares itself.
+`Tasks` names the standard tasks, and the messages name them through the same arguments, so a renamed task and the message that tells the developer to run it stay in step. `executable` is the command the messages print, `castor` by default and `./castor` for [the wrapper script](#the-castor-wrapper); `assetsDev` (`assets:dev`) and `doctor` (`dev:doctor`) name tasks the project declares itself. A message of the project's own names a task the same way, with `$project->task(TaskKey::Tls)`: `TaskKey` has one case per argument.
 
 The descriptions are in English. `descriptions` replaces them, keyed by `Tasks` argument like `disabled`, and `Tasks::FrenchDescriptions` holds a French set; `{domain}` stands for the domain of the project. A key `Tasks` does not know fails the boot, so a typo never leaves a task on:
 

@@ -284,7 +284,7 @@ final readonly class Doctor
 
     private function doctorCommand(): string
     {
-        return $this->project->task($this->project->tasks->doctor);
+        return $this->project->task(TaskKey::Doctor);
     }
 
     /**

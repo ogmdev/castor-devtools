@@ -17,6 +17,7 @@ use Ogmdev\CastorDevtools\PreCommit;
 use Ogmdev\CastorDevtools\Project;
 use Ogmdev\CastorDevtools\Rector;
 use Ogmdev\CastorDevtools\SymfonyApp;
+use Ogmdev\CastorDevtools\TaskKey;
 use Ogmdev\CastorDevtools\Tasks;
 
 function mainCompose(): DockerCompose
@@ -180,7 +181,7 @@ test('the messages name the tasks of the project, never a hard-coded executable 
 
     $tasks = new Tasks(executable: './castor', start: 'stack:up');
 
-    expect($tasks->command($tasks->start))->toBe('./castor stack:up')
+    expect($tasks->command(TaskKey::Start))->toBe('./castor stack:up')
         ->and((new Tasks)->command('env:tls'))->toBe('castor env:tls')
         ->and($tasks->command('docker:logs', '--service=php'))->toBe('./castor docker:logs --service=php');
 });

@@ -118,7 +118,7 @@ final readonly class Environment
         return sprintf(
             'Certificate directories are not writable: %s. Docker creates missing bind-mount sources as root on the first "docker compose up". Take them back, then run "%s" again: sudo chown -R "$(id -u):$(id -g)" %s',
             implode(', ', $directories),
-            $this->project->task($this->project->tasks->tls),
+            $this->project->task(TaskKey::Tls),
             implode(' ', $directories),
         );
     }
@@ -161,13 +161,13 @@ final readonly class Environment
 
         throw new RuntimeException(sprintf(
             'The local ingress is not running, so no vhost would serve the Vite dev server. Run "%s", then run the command again.',
-            $this->project->task($this->project->tasks->start),
+            $this->project->task(TaskKey::Start),
         ));
     }
 
     public function mkcertInstallAdvice(bool $wsl, string $osFamily, bool $hasApt = true): string
     {
-        $then = sprintf('then "%s"', $this->project->task($this->project->tasks->tls));
+        $then = sprintf('then "%s"', $this->project->task(TaskKey::Tls));
 
         if ($osFamily === 'Darwin') {
             return sprintf('mkcert is required for local TLS: brew install mkcert, %s.', $then);
@@ -289,10 +289,10 @@ final readonly class Environment
 
         io()->writeln($tls
             ? sprintf('Port %d redirects to these addresses, like a production edge.', Ingress::HttpPort)
-            : sprintf('TLS is inactive: "%s" enables https and the redirect of port %d.', $this->project->task($this->project->tasks->tls), Ingress::HttpPort));
+            : sprintf('TLS is inactive: "%s" enables https and the redirect of port %d.', $this->project->task(TaskKey::Tls), Ingress::HttpPort));
 
         if ($this->project->viteSubdomain !== null) {
-            io()->writeln(sprintf('%s only answers while "%s" runs.', $this->project->viteSubdomain, $this->project->task($this->project->tasks->assetsDev)));
+            io()->writeln(sprintf('%s only answers while "%s" runs.', $this->project->viteSubdomain, $this->project->task(TaskKey::AssetsDev)));
         }
 
         io()->writeln(sprintf('Ingress dashboard: %s', Ingress::DashboardUrl));
@@ -338,7 +338,7 @@ final readonly class Environment
             subject: 'Local ingress',
             severity: FindingSeverity::Blocking,
             detail: sprintf('the shared Traefik is stopped: nothing answers on ports %d and %d.', Ingress::HttpPort, Ingress::HttpsPort),
-            remedy: sprintf('Start it with "%s".', $this->project->task($this->project->tasks->start)),
+            remedy: sprintf('Start it with "%s".', $this->project->task(TaskKey::Start)),
             effort: 'one command, a few seconds',
             documentationUrl: $this->project->troubleshootingDocumentationUrl,
         )];
@@ -377,8 +377,8 @@ final readonly class Environment
                     implode('; ', array_map(static fn (string $container, string $health): string => sprintf('%s (%s)', $container, $health), array_keys($skipped), $skipped)),
                 ),
                 remedy: $unhealthy
-                    ? sprintf('Read why the healthcheck fails with "%s".', $this->project->task($this->project->tasks->logs, '--service=...'))
-                    : sprintf('Wait for the first healthcheck, or shorten it with healthcheck.start_interval in compose, then check "%s".', $this->project->task($this->project->tasks->status)),
+                    ? sprintf('Read why the healthcheck fails with "%s".', $this->project->task(TaskKey::Logs, '--service=...'))
+                    : sprintf('Wait for the first healthcheck, or shorten it with healthcheck.start_interval in compose, then check "%s".', $this->project->task(TaskKey::Status)),
                 effort: $unhealthy ? 'a few minutes' : 'up to the healthcheck interval, 30 seconds by default',
                 documentationUrl: $this->project->troubleshootingDocumentationUrl,
             );
@@ -413,7 +413,7 @@ final readonly class Environment
             subject: 'Local subdomains',
             severity: FindingSeverity::Warning,
             detail: sprintf('missing from /etc/hosts: %s. Browsers resolve *.localhost on their own, tools using the system resolver do not.', implode(', ', $missing)),
-            remedy: sprintf('Declare them with "%s".', $this->project->task($this->project->tasks->hosts)),
+            remedy: sprintf('Declare them with "%s".', $this->project->task(TaskKey::Hosts)),
             effort: 'one command, a few seconds',
             documentationUrl: $this->project->setupDocumentationUrl,
         )];
@@ -432,7 +432,7 @@ final readonly class Environment
             subject: 'TLS certificates',
             severity: FindingSeverity::Blocking,
             detail: 'mkcert certificates are missing: the https URLs do not answer.',
-            remedy: sprintf('Generate them with "%s".', $this->project->task($this->project->tasks->tls)),
+            remedy: sprintf('Generate them with "%s".', $this->project->task(TaskKey::Tls)),
             effort: 'one command, a minute the first time',
             documentationUrl: $this->project->setupDocumentationUrl,
         )];
@@ -448,7 +448,7 @@ final readonly class Environment
                 subject: 'Stack vhosts',
                 severity: FindingSeverity::Unknown,
                 detail: 'not checked: without a certificate the https URLs cannot answer. This is not an extra problem.',
-                remedy: sprintf('Come back to this point after "%s".', $this->project->task($this->project->tasks->tls)),
+                remedy: sprintf('Come back to this point after "%s".', $this->project->task(TaskKey::Tls)),
                 documentationUrl: $this->project->troubleshootingDocumentationUrl,
             )];
         }
@@ -483,12 +483,12 @@ final readonly class Environment
 
         io()->writeln($this->ingress->isRunning()
             ? sprintf('Local ingress: running (%s).', Ingress::DashboardUrl)
-            : sprintf('Local ingress: stopped, start it with "%s".', $this->project->task($this->project->tasks->start)));
+            : sprintf('Local ingress: stopped, start it with "%s".', $this->project->task(TaskKey::Start)));
 
         $missing = $this->missingFromHostsFile((string) @file_get_contents('/etc/hosts'));
         io()->writeln($missing === []
             ? '/etc/hosts: every subdomain is declared.'
-            : sprintf('Declare with "%s": %s', $this->project->task($this->project->tasks->hosts), implode(', ', $missing)));
+            : sprintf('Declare with "%s": %s', $this->project->task(TaskKey::Hosts), implode(', ', $missing)));
 
         $tls = $this->isTlsConfigured();
 
@@ -502,7 +502,7 @@ final readonly class Environment
         }
 
         if (! $tls) {
-            io()->warning(sprintf('TLS is inactive: run "%s" (mkcert certificates are missing).', $this->project->task($this->project->tasks->tls)));
+            io()->warning(sprintf('TLS is inactive: run "%s" (mkcert certificates are missing).', $this->project->task(TaskKey::Tls)));
 
             return;
         }
@@ -697,8 +697,8 @@ final readonly class Environment
             detail: sprintf('PHP fatal error in the page of: %s.', implode(', ', $failing)),
             remedy: sprintf(
                 'Read it with "%s". When it names a compiled container, clear the cache, then run "%s".',
-                $this->project->task($this->project->tasks->logs, '--service='.$this->project->phpService),
-                $this->project->task($this->project->tasks->restart, '--service='.$this->project->phpService),
+                $this->project->task(TaskKey::Logs, '--service='.$this->project->phpService),
+                $this->project->task(TaskKey::Restart, '--service='.$this->project->phpService),
             ),
             effort: 'a few minutes',
             documentationUrl: $this->project->troubleshootingDocumentationUrl,
@@ -719,8 +719,8 @@ final readonly class Environment
                 ? 'no subdomain answers: the stack is not running.'
                 : sprintf('no answer from: %s.', implode(', ', $unreachable)),
             remedy: $allDown
-                ? sprintf('Start the stack with "%s".', $this->project->task($this->project->tasks->start))
-                : sprintf('Inspect the service with "%s", then "%s".', $this->project->task($this->project->tasks->status), $this->project->task($this->project->tasks->logs, '--service=...')),
+                ? sprintf('Start the stack with "%s".', $this->project->task(TaskKey::Start))
+                : sprintf('Inspect the service with "%s", then "%s".', $this->project->task(TaskKey::Status), $this->project->task(TaskKey::Logs, '--service=...')),
             effort: $allDown ? 'one command, a few minutes on the first start' : 'a few minutes',
             documentationUrl: $this->project->troubleshootingDocumentationUrl,
         );

@@ -23,8 +23,6 @@ final readonly class Tasks
         'qualityFix' => 'Applique Rector puis PHP CS Fixer, qui formate ce que Rector écrit.',
     ];
 
-    public const array ProjectDeclaredTasks = ['assetsDev', 'doctor'];
-
     /**
      * @param  array<string, string>  $descriptions
      * @param  list<string>  $disabled
@@ -54,42 +52,39 @@ final readonly class Tasks
         $this->refuseDefaultNoStandardTaskRuns($default);
     }
 
-    public function command(string $task, string $arguments = ''): string
+    public function command(TaskKey|string $task, string $arguments = ''): string
     {
-        return trim(sprintf('%s %s %s', $this->executable, $task, $arguments));
+        return trim(sprintf('%s %s %s', $this->executable, $task instanceof TaskKey ? $this->name($task) : $task, $arguments));
     }
 
-    /**
-     * @return array<string, string>
-     */
-    public function names(): array
+    public function name(TaskKey $key): string
     {
-        return [
-            'start' => $this->start,
-            'status' => $this->status,
-            'logs' => $this->logs,
-            'tls' => $this->tls,
-            'hosts' => $this->hosts,
-            'assetsDev' => $this->assetsDev,
-            'doctor' => $this->doctor,
-            'help' => $this->help,
-            'stop' => $this->stop,
-            'restart' => $this->restart,
-            'rebuildContainers' => $this->rebuildContainers,
-            'urls' => $this->urls,
-            'qualityCheck' => $this->qualityCheck,
-            'qualityFix' => $this->qualityFix,
-        ];
+        return match ($key) {
+            TaskKey::Start => $this->start,
+            TaskKey::Status => $this->status,
+            TaskKey::Logs => $this->logs,
+            TaskKey::Tls => $this->tls,
+            TaskKey::Hosts => $this->hosts,
+            TaskKey::AssetsDev => $this->assetsDev,
+            TaskKey::Doctor => $this->doctor,
+            TaskKey::Help => $this->help,
+            TaskKey::Stop => $this->stop,
+            TaskKey::Restart => $this->restart,
+            TaskKey::RebuildContainers => $this->rebuildContainers,
+            TaskKey::Urls => $this->urls,
+            TaskKey::QualityCheck => $this->qualityCheck,
+            TaskKey::QualityFix => $this->qualityFix,
+        };
     }
 
-    public function isDisabled(string $key): bool
+    public function isDisabled(TaskKey $key): bool
     {
-        return in_array($key, $this->disabled, true);
+        return in_array($key->value, $this->disabled, true);
     }
 
-    public function isDefault(string $key): bool
+    public function isDefault(TaskKey $key): bool
     {
-        return $key === $this->default;
+        return $key->value === $this->default;
     }
 
     private function refuseDefaultNoStandardTaskRuns(?string $default): void
@@ -99,8 +94,9 @@ final readonly class Tasks
         }
 
         $this->refuseUnknownKeys('default', [$default]);
+        $key = TaskKey::from($default);
 
-        if (in_array($default, self::ProjectDeclaredTasks, true) || $this->isDisabled($default)) {
+        if ($key->isDeclaredByTheProject() || $this->isDisabled($key)) {
             throw new InvalidArgumentException(sprintf('The "default" argument of Tasks names "%s", which no standard task runs: the package does not ship it or "disabled" drops it. Mark the project task with #[AsTask(default: true)] instead.', $default));
         }
     }
@@ -110,10 +106,11 @@ final readonly class Tasks
      */
     private function refuseUnknownKeys(string $argument, array $keys): void
     {
-        $unknown = array_diff($keys, array_keys($this->names()));
+        $known = array_column(TaskKey::cases(), 'value');
+        $unknown = array_diff($keys, $known);
 
         if ($unknown !== []) {
-            throw new InvalidArgumentException(sprintf('Unknown task "%s" in the "%s" argument of Tasks: use one of %s.', implode('", "', $unknown), $argument, implode(', ', array_keys($this->names()))));
+            throw new InvalidArgumentException(sprintf('Unknown task "%s" in the "%s" argument of Tasks: use one of %s.', implode('", "', $unknown), $argument, implode(', ', $known)));
         }
     }
 }

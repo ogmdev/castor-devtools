@@ -248,7 +248,7 @@ final readonly class HostPlatformBaseImages
             subject: 'Image platform',
             severity: FindingSeverity::Warning,
             detail: sprintf('%s is %s on a %s engine: its containers run under emulation.', $image, $platform, $enginePlatform),
-            remedy: sprintf('Run "%s", which keeps the local base images when the registry does not publish them for %s. %s', $project->task($project->tasks->rebuildContainers), $enginePlatform, $this->rebuildAdvice()),
+            remedy: sprintf('Run "%s", which keeps the local base images when the registry does not publish them for %s. %s', $project->task(TaskKey::RebuildContainers), $enginePlatform, $this->rebuildAdvice()),
             documentationUrl: $project->troubleshootingDocumentationUrl,
         ), $foreign, array_keys($foreign));
     }

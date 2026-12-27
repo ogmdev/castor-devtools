@@ -101,7 +101,7 @@ final readonly class Project
         return $this->name.'-node';
     }
 
-    public function task(string $task, string $arguments = ''): string
+    public function task(TaskKey|string $task, string $arguments = ''): string
     {
         return $this->tasks->command($task, $arguments);
     }
