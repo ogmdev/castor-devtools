@@ -632,7 +632,7 @@ final readonly class DockerCompose
      */
     private function isServiceRunning(string $service): bool
     {
-        return $this->listsService($service, $this->commandOutput($this->buildRunningServicesCommand($service)));
+        return $this->listsService($service, capture($this->buildRunningServicesCommand($service), onFailure: ''));
     }
 
     private function listsService(string $service, string $output): bool
@@ -662,19 +662,5 @@ final readonly class DockerCompose
     private function commandExitCode(array $command): int
     {
         return exit_code($command, context()->withQuiet());
-    }
-
-    /**
-     * @param  list<string>  $command
-     */
-    private function commandOutput(array $command): string
-    {
-        $process = run($command, context()->withAllowFailure()->withQuiet());
-
-        if (($process->getExitCode() ?? 1) !== 0) {
-            return '';
-        }
-
-        return trim((string) $process->getOutput());
     }
 }

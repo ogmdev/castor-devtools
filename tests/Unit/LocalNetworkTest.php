@@ -143,12 +143,13 @@ test('the traefik route forwards the workstation names to the project service on
         ->and(Yaml::parse(localNetwork()->buildTraefikConfig('acme-app', ['dev-mac.local'], false))['tls'])->not->toHaveKey('stores');
 });
 
-test('a default certificate another file of the dynamic directory sets is left in place, since traefik keeps the first one it reads, while the local network routes of other projects are not counted', function (): void {
+test('a default certificate another file of the dynamic directory sets is left in place, since traefik keeps the first one it reads, while the local network routes of other projects and the files traefik does not load are not counted', function (): void {
     $dataDirectory = temporaryDirectory('castor-devtools-lan');
     $network = new LocalNetwork(sampleProject(), new Ingress('traefik:v3.6', $dataDirectory), hostName: 'dev-mac.local', ipAddress: '192.168.1.20', wsl: false);
     mkdir($dataDirectory.'/dynamic');
     file_put_contents($dataDirectory.'/dynamic/acme.localhost-tls.yaml', "tls:\n  certificates:\n    - certFile: /etc/traefik/certs/acme.pem\n");
     file_put_contents($dataDirectory.'/dynamic/other.localhost-lan.yaml', $network->buildTraefikConfig('other-app', ['dev-mac.local']));
+    file_put_contents($dataDirectory.'/dynamic/other.localhost-lan.yamlpjq4g1', $network->buildTraefikConfig('other-app', ['dev-mac.local']));
 
     expect($network->foreignDefaultCertificateFiles())->toBe([]);
 

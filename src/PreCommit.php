@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Ogmdev\CastorDevtools;
 
 use RuntimeException;
+use Symfony\Component\Process\ExecutableFinder;
 
 use function Castor\capture;
+use function Castor\fs;
 use function Castor\run;
 
 final readonly class PreCommit
@@ -132,46 +134,21 @@ final readonly class PreCommit
     private function detectInstallStrategy(): ?string
     {
         return $this->chooseInstallStrategy([
-            'brew' => $this->commandExists('brew'),
-            'pipx' => $this->commandExists('pipx'),
-            'python3' => $this->commandExists('python3'),
-            'python' => $this->commandExists('python'),
+            'brew' => Shell::hasBinary('brew'),
+            'pipx' => Shell::hasBinary('pipx'),
+            'python3' => Shell::hasBinary('python3'),
+            'python' => Shell::hasBinary('python'),
         ]);
     }
 
     private function findPreCommitExecutable(): ?string
     {
-        $preCommitExecutable = $this->captureCommandPath('pre-commit');
-
-        if ($preCommitExecutable !== null) {
-            return $preCommitExecutable;
-        }
-
         $homeDirectory = rtrim((string) getenv('HOME'), '/');
-        $localUserExecutables = [
-            sprintf('%s/.local/bin/pre-commit', $homeDirectory),
-            ...glob(sprintf('%s/Library/Python/*/bin/pre-commit', $homeDirectory)) ?: [],
-        ];
 
-        foreach ($localUserExecutables as $localUserExecutable) {
-            if (is_file($localUserExecutable) && is_executable($localUserExecutable)) {
-                return $localUserExecutable;
-            }
-        }
-
-        return null;
-    }
-
-    private function commandExists(string $command): bool
-    {
-        return $this->captureCommandPath($command) !== null;
-    }
-
-    private function captureCommandPath(string $command): ?string
-    {
-        $path = trim(capture(sprintf('command -v %s || true', escapeshellarg($command))));
-
-        return $path === '' ? null : $path;
+        return new ExecutableFinder()->find('pre-commit', extraDirs: [
+            $homeDirectory.'/.local/bin',
+            ...glob($homeDirectory.'/Library/Python/*/bin', GLOB_ONLYDIR) ?: [],
+        ]);
     }
 
     private function removeGitHookIfItExists(): void
@@ -188,6 +165,6 @@ final readonly class PreCommit
             return;
         }
 
-        unlink($hookPath);
+        fs()->remove($hookPath);
     }
 }

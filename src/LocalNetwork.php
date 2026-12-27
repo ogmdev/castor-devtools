@@ -6,7 +6,9 @@ namespace Ogmdev\CastorDevtools;
 
 use RuntimeException;
 
+use function Castor\capture;
 use function Castor\context;
+use function Castor\fs;
 use function Castor\io;
 use function Castor\run;
 
@@ -23,6 +25,8 @@ final readonly class LocalNetwork
     public const int SymfonyCliPort = 8001;
 
     private const string LanSuffix = '-lan';
+
+    private const array ExtensionsTraefikLoads = ['yaml', 'yml', 'toml'];
 
     private Project $project;
 
@@ -65,7 +69,7 @@ final readonly class LocalNetwork
             return $this->hostName;
         }
 
-        $name = $this->probe($this->buildHostNameCommand());
+        $name = capture($this->buildHostNameCommand(), onFailure: '');
 
         if ($name === '') {
             throw new RuntimeException(sprintf(
@@ -154,6 +158,7 @@ final readonly class LocalNetwork
         return array_values(array_filter(
             $files,
             static fn (string $file): bool => is_file($file)
+                && in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), self::ExtensionsTraefikLoads, true)
                 && ! str_ends_with($file, self::LanSuffix.'.yaml')
                 && self::setsDefaultCertificate((string) @file_get_contents($file)),
         ));
@@ -310,7 +315,7 @@ final readonly class LocalNetwork
 
         $this->issueCertificate($names);
         run($this->buildSymfonyServerCommand($port));
-        Shell::writeFile($this->symfonyPortFile(), $port.PHP_EOL);
+        fs()->dumpFile($this->symfonyPortFile(), $port.PHP_EOL);
 
         $this->showAccess('The Symfony CLI server', $names, $port);
     }
@@ -383,7 +388,7 @@ final readonly class LocalNetwork
         $service = $this->routedService($this->routing->runningContainers()) ?? throw new RuntimeException($this->missingServiceAdvice());
         $names = $this->names();
 
-        if ($this->wsl && ! self::isDockerDesktop($this->probe(['docker', 'info', '--format', '{{.OperatingSystem}}']))) {
+        if ($this->wsl && ! self::isDockerDesktop(capture(['docker', 'info', '--format', '{{.OperatingSystem}}'], onFailure: ''))) {
             $this->ensureReachableFromWsl($names, 'the Docker engine', 'run Docker Desktop, which publishes the ports of the ingress on Windows');
         }
 
@@ -396,7 +401,7 @@ final readonly class LocalNetwork
             $this->ingress->openToLocalNetwork()->restart();
         }
 
-        Shell::writeFile($this->dynamicFile(), $this->buildTraefikConfig($service, $names, $foreignDefaults === []));
+        fs()->dumpFile($this->dynamicFile(), $this->buildTraefikConfig($service, $names, $foreignDefaults === []));
 
         $this->showAccess('The local ingress', $foreignDefaults === [] ? $names : [$names[0]], Ingress::LanHttpsPort);
 
@@ -417,11 +422,11 @@ final readonly class LocalNetwork
             $this->stopSymfonyServer();
             $stopped[] = 'the Symfony CLI server is stopped';
         } elseif (is_file($this->symfonyPortFile())) {
-            $this->removeFile($this->symfonyPortFile());
+            fs()->remove($this->symfonyPortFile());
         }
 
         if (is_file($this->dynamicFile())) {
-            $this->removeFile($this->dynamicFile());
+            fs()->remove($this->dynamicFile());
             $stopped[] = 'the ingress route is removed';
         }
 
@@ -611,7 +616,7 @@ final readonly class LocalNetwork
 
     public function rootCertificateAdvice(): string
     {
-        $caRoot = Shell::hasBinary('mkcert') ? $this->probe(['mkcert', '-CAROOT']) : '';
+        $caRoot = Shell::hasBinary('mkcert') ? capture(['mkcert', '-CAROOT'], onFailure: '') : '';
 
         return sprintf(
             'Each device needs the mkcert authority: copy %s to it and trust it in its settings. One authority signs the vhosts of every project.',
@@ -687,7 +692,7 @@ final readonly class LocalNetwork
     private function stopSymfonyServer(): void
     {
         run(['symfony', 'server:stop'], context()->withQuiet());
-        $this->removeFile($this->symfonyPortFile());
+        fs()->remove($this->symfonyPortFile());
     }
 
     /**
@@ -699,7 +704,7 @@ final readonly class LocalNetwork
             return '';
         }
 
-        return preg_match('/Listening on \S+/', $this->probe(['symfony', 'server:status', '--no-ansi']), $matches) === 1 ? $matches[0] : '';
+        return preg_match('/Listening on \S+/', capture(['symfony', 'server:status', '--no-ansi'], onFailure: ''), $matches) === 1 ? $matches[0] : '';
     }
 
     /**
@@ -747,7 +752,7 @@ final readonly class LocalNetwork
     private function firstIpv4(array $commands): ?string
     {
         foreach ($commands as $command) {
-            $address = self::ipv4From($this->probe($command));
+            $address = self::ipv4From(capture($command, onFailure: ''));
 
             if ($address !== null) {
                 return $address;
@@ -757,25 +762,10 @@ final readonly class LocalNetwork
         return null;
     }
 
-    /**
-     * @param  list<string>  $command
-     */
-    private function probe(array $command): string
-    {
-        return trim(run($command, context()->withAllowFailure()->withQuiet())->getOutput());
-    }
-
     private function ensureBinary(string $binary, string $advice): void
     {
         if (! Shell::hasBinary($binary)) {
             throw new RuntimeException($advice);
-        }
-    }
-
-    private function removeFile(string $path): void
-    {
-        if (! @unlink($path)) {
-            throw new RuntimeException(sprintf('Unable to remove %s.', $path));
         }
     }
 }

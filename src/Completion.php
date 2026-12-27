@@ -7,6 +7,7 @@ namespace Ogmdev\CastorDevtools;
 use InvalidArgumentException;
 
 use function Castor\capture;
+use function Castor\fs;
 use function Castor\io;
 
 final readonly class Completion
@@ -18,8 +19,7 @@ final readonly class Completion
         $shell = $this->normalizeShell($shell);
         $target = $this->completionTargetPath($shell);
 
-        $this->ensureDirectory(dirname($target));
-        $this->writeFile($target, $this->generateCompletionScript($shell));
+        fs()->dumpFile($target, $this->generateCompletionScript($shell));
 
         if ($shell === 'zsh' && $configure) {
             $this->configureZsh();
@@ -83,23 +83,7 @@ ZSH;
             return;
         }
 
-        $this->writeFile($zshrc, rtrim($currentContent).$block.PHP_EOL);
-    }
-
-    private function writeFile(string $path, string $contents): void
-    {
-        if (file_put_contents($path, $contents) === false) {
-            throw new InvalidArgumentException(sprintf('Unable to write %s.', $path));
-        }
-    }
-
-    private function ensureDirectory(string $directory): void
-    {
-        if (is_dir($directory)) {
-            return;
-        }
-
-        mkdir($directory, 0775, recursive: true);
+        fs()->appendToFile($zshrc, $block.PHP_EOL);
     }
 
     private function home(): string

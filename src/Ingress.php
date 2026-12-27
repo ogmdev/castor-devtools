@@ -8,6 +8,7 @@ use RuntimeException;
 
 use function Castor\context;
 use function Castor\exit_code;
+use function Castor\fs;
 use function Castor\io;
 use function Castor\run;
 
@@ -429,11 +430,7 @@ final readonly class Ingress
 
     public function ensureDataDirectories(): void
     {
-        foreach ([$this->certificatesDirectory(), $this->dynamicDirectory()] as $directory) {
-            if (! is_dir($directory) && ! @mkdir($directory, 0755, true) && ! is_dir($directory)) {
-                throw new RuntimeException(sprintf('Unable to create the local ingress directory %s.', $directory));
-            }
-        }
+        fs()->mkdir([$this->certificatesDirectory(), $this->dynamicDirectory()], 0755);
     }
 
     private function ensurePortsAreFree(): void

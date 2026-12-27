@@ -6,6 +6,7 @@ namespace Ogmdev\CastorDevtools;
 
 use RuntimeException;
 
+use function Castor\fs;
 use function Castor\io;
 use function Castor\run;
 
@@ -31,12 +32,12 @@ final readonly class WorktreeSetup
         }
 
         foreach ($this->filesToCopy($worktree) as $file) {
-            copy($this->checkout->mainDirectory.'/'.$file, $worktree.'/'.$file);
+            fs()->copy($this->checkout->mainDirectory.'/'.$file, $worktree.'/'.$file);
             io()->writeln(sprintf('%s copied from the main checkout.', $file));
         }
 
         foreach ($this->symlinksToCreate($worktree) as $link => $target) {
-            symlink($target, $worktree.'/'.$link);
+            fs()->symlink($target, $worktree.'/'.$link);
             io()->writeln(sprintf('%s linked to %s.', $link, $target));
         }
 

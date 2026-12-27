@@ -6,8 +6,10 @@ namespace Ogmdev\CastorDevtools;
 
 use RuntimeException;
 
+use function Castor\capture;
 use function Castor\context;
 use function Castor\exit_code;
+use function Castor\fs;
 use function Castor\io;
 use function Castor\parallel;
 use function Castor\run;
@@ -45,8 +47,8 @@ final readonly class Environment
             '*.'.$this->project->domain,
         ]);
 
-        Shell::writeFile($this->tlsDynamicFile(), $this->buildTlsDynamicConfig());
-        Shell::writeFile($this->redirectFile(), $this->buildHttpsRedirectConfig());
+        fs()->dumpFile($this->tlsDynamicFile(), $this->buildTlsDynamicConfig());
+        fs()->dumpFile($this->redirectFile(), $this->buildHttpsRedirectConfig());
 
         io()->success(sprintf('TLS enabled on the local ingress for *.%s: port %d now redirects to https, like a production edge.', $this->project->domain, Ingress::HttpPort));
 
@@ -861,7 +863,7 @@ final readonly class Environment
             return;
         }
 
-        $windowsPemPath = $this->probe(['wslpath', '-w', $pemPath]);
+        $windowsPemPath = capture(['wslpath', '-w', $pemPath], onFailure: '');
 
         if ($windowsPemPath === '') {
             io()->writeln($this->wslCertificateTrustAdvice());
@@ -897,7 +899,7 @@ final readonly class Environment
 
     private function certificateAuthorityPemPath(): ?string
     {
-        $caRoot = $this->probe(['mkcert', '-CAROOT']);
+        $caRoot = capture(['mkcert', '-CAROOT'], onFailure: '');
 
         if ($caRoot === '') {
             return null;

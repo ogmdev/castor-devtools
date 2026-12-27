@@ -50,6 +50,6 @@
     "minimum-stability": "stable",
     "prefer-stable": true,
     "suggest": {
-        "jolicode/castor": "^1.9: the classes run inside Castor task files and call its functions (run, capture, exit_code, context, io, parallel)."
+        "jolicode/castor": "^1.9: the classes run inside Castor task files and call its functions (run, capture, exit_code, context, io, fs, parallel)."
     }
 }
