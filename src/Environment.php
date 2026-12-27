@@ -477,53 +477,9 @@ final readonly class Environment
         ];
     }
 
-    public function showDoctor(): void
-    {
-        io()->title('Environment doctor');
-
-        io()->writeln($this->ingress->isRunning()
-            ? sprintf('Local ingress: running (%s).', Ingress::DashboardUrl)
-            : sprintf('Local ingress: stopped, start it with "%s".', $this->project->task(TaskKey::Start)));
-
-        $missing = $this->missingFromHostsFile((string) @file_get_contents('/etc/hosts'));
-        io()->writeln($missing === []
-            ? '/etc/hosts: every subdomain is declared.'
-            : sprintf('Declare with "%s": %s', $this->project->task(TaskKey::Hosts), implode(', ', $missing)));
-
-        $tls = $this->isTlsConfigured();
-
-        io()->writeln($tls
-            ? sprintf('Port %d, expected 301 everywhere:', Ingress::HttpPort)
-            : sprintf('Port %d:', Ingress::HttpPort));
-        $this->showProbes($this->serviceUrl(...), $this->buildHttpCheckCommand(...));
-
-        if (Shell::isWsl()) {
-            io()->writeln($this->wslForwardingAdvice());
-        }
-
-        if (! $tls) {
-            io()->warning(sprintf('TLS is inactive: run "%s" (mkcert certificates are missing).', $this->project->task(TaskKey::Tls)));
-
-            return;
-        }
-
-        io()->writeln(sprintf('Port %d:', Ingress::HttpsPort));
-        $this->showProbes($this->httpsServiceUrl(...), $this->buildHttpsCheckCommand(...));
-    }
-
-    public function detectsWsl(string $procVersion): bool
-    {
-        return str_contains(strtolower($procVersion), 'microsoft');
-    }
-
     public function windowsHostsAdvice(): string
     {
         return 'WSL workstation: this line only covers the Linux resolver. Windows browsers resolve *.localhost on their own; for a Windows tool using the system resolver (Postman, PowerShell), add the same line to C:\Windows\System32\drivers\etc\hosts.';
-    }
-
-    public function wslForwardingAdvice(): string
-    {
-        return 'WSL workstation: if the vhosts answer here but not from Windows, localhost forwarding dropped (typical after hibernation). Run "wsl --shutdown" from Windows, then restart the stack.';
     }
 
     /**
@@ -581,26 +537,6 @@ final readonly class Environment
             '--max-time',
             (string) $timeout,
             $this->httpsServiceUrl($subdomain),
-        ];
-    }
-
-    /**
-     * @return list<string>
-     */
-    public function buildHttpCheckCommand(string $subdomain): array
-    {
-        return [
-            'curl',
-            '--silent',
-            '--output',
-            '/dev/null',
-            '--write-out',
-            '%{http_code}',
-            '--max-time',
-            (string) self::ProbeTimeout,
-            '--header',
-            sprintf('Host: %s:%d', $this->hostName($subdomain), Ingress::HttpPort),
-            sprintf('http://127.0.0.1:%d', Ingress::HttpPort),
         ];
     }
 
@@ -735,19 +671,6 @@ final readonly class Environment
             $this->project->subdomains,
             fn (string $subdomain): bool => $subdomain !== $this->project->viteSubdomain,
         ));
-    }
-
-    /**
-     * @param  callable(string): string  $url
-     * @param  callable(string): list<string>  $command
-     */
-    private function showProbes(callable $url, callable $command): void
-    {
-        $answers = $this->probeAll($command, $this->project->subdomains);
-
-        foreach ($this->project->subdomains as $index => $subdomain) {
-            io()->writeln(sprintf('  %-12s %s → %s', $subdomain, $url($subdomain), $answers[$index]->describe()));
-        }
     }
 
     /**

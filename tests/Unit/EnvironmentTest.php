@@ -42,11 +42,7 @@ test('urls target the shared ingress entrypoints', function (): void {
 });
 
 test('probes reach the vhost on the loopback with the host header a browser sends', function (): void {
-    expect(environment()->buildHttpCheckCommand('app'))->toBe([
-        'curl', '--silent', '--output', '/dev/null', '--write-out', '%{http_code}', '--max-time', '3',
-        '--header', 'Host: app.acme.localhost:8000', 'http://127.0.0.1:8000',
-    ])
-        ->and(environment()->buildHttpsCheckCommand('www'))->toContain('--resolve', 'www.acme.localhost:8443:127.0.0.1', 'https://www.acme.localhost:8443');
+    expect(environment()->buildHttpsCheckCommand('www'))->toContain('--resolve', 'www.acme.localhost:8443:127.0.0.1', 'https://www.acme.localhost:8443');
 });
 
 test('a php fatal error behind a 200 is told from a page that answers', function (): void {
@@ -175,13 +171,10 @@ test('mkcert install advice and command match the workstation platform', functio
         ->and($environment->mkcertInstallCommand(false, 'Darwin', hasApt: false, hasBrew: false))->toBeNull();
 });
 
-test('wsl detection and advices route the mkcert authority and the hosts to windows', function (): void {
+test('wsl advices route the mkcert authority and the hosts to windows', function (): void {
     $environment = environment();
 
-    expect($environment->detectsWsl('Linux version 5.15.167.4-microsoft-standard-WSL2'))->toBeTrue()
-        ->and($environment->detectsWsl('Linux version 6.8.0-45-generic'))->toBeFalse()
-        ->and($environment->windowsHostsAdvice())->toContain('C:\Windows\System32\drivers\etc\hosts')
-        ->and($environment->wslForwardingAdvice())->toContain('wsl --shutdown')
+    expect($environment->windowsHostsAdvice())->toContain('C:\Windows\System32\drivers\etc\hosts')
         ->and($environment->wslCertificateTrustAdvice())->toContain('certutil.exe -user -addstore -f Root', 'wslpath -w', 'mkcert -CAROOT')
         ->and($environment->buildWindowsUserStoreImportCommand('C:\rootCA.pem'))->toBe(['certutil.exe', '-user', '-addstore', '-f', 'Root', 'C:\rootCA.pem']);
 });

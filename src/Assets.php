@@ -51,11 +51,6 @@ final readonly class Assets
         );
     }
 
-    public function buildAssetShellCommand(string $action, bool $clean = false): string
-    {
-        return $this->node->buildShellCommand($this->npmCommands($action), $clean);
-    }
-
     /**
      * @return list<string>
      */
