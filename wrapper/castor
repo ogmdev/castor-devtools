@@ -33,6 +33,52 @@ CASTOR_RELEASE_URL="https://github.com/jolicode/castor/releases/download/${CASTO
 
 export CASTOR_DISABLE_VERSION_CHECK=1
 
+home_as_castor_and_docker_resolve_it() {
+    if [ -n "${HOME:-}" ]; then
+        printf '%s\n' "$HOME"
+    else
+        (unset HOME; printf '%s\n' ~)
+    fi
+}
+
+is_or_can_become_a_writable_directory() {
+    local existing_ancestor=$1
+    case "$existing_ancestor" in
+        /*) ;;
+        *) return 1 ;;
+    esac
+    while [ ! -e "$existing_ancestor" ]; do
+        existing_ancestor=$(dirname -- "$existing_ancestor")
+    done
+    [ -d "$existing_ancestor" ] && [ -w "$existing_ancestor" ]
+}
+
+docker_keeps_its_config_in() {
+    case "$1" in
+        /*) ;;
+        *) return 1 ;;
+    esac
+    [ -d "$1/.docker" ] || [ -w "$1" ]
+}
+
+private_directory_in_temporary_files() {
+    local temporary_files=${TMPDIR:-/tmp}
+    local directory="${temporary_files%/}/$1"
+    mkdir -p -m 700 "$directory" 2>/dev/null || return 1
+    [ ! -L "$directory" ] && [ -O "$directory" ] && chmod 700 "$directory" 2>/dev/null && [ -w "$directory" ] || return 1
+    printf '%s\n' "$directory"
+}
+
+CALLER_HOME=$(home_as_castor_and_docker_resolve_it)
+
+if [ -z "${CASTOR_CACHE_DIR:-}" ] && ! is_or_can_become_a_writable_directory "${XDG_CACHE_HOME:-${CALLER_HOME}/.cache}/castor" && CACHE_WITHOUT_HOME=$(private_directory_in_temporary_files "castor-$(id -u)"); then
+    export CASTOR_CACHE_DIR="$CACHE_WITHOUT_HOME"
+fi
+
+if [ -z "${DOCKER_CONFIG:-}" ] && ! docker_keeps_its_config_in "$CALLER_HOME" && DOCKER_CONFIG_WITHOUT_HOME=$(private_directory_in_temporary_files "castor-$(id -u)-docker"); then
+    export DOCKER_CONFIG="$DOCKER_CONFIG_WITHOUT_HOME"
+fi
+
 castor_matches_pinned_version() {
     [ -x "$CASTOR_BIN" ] || return 1
 

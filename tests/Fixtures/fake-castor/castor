@@ -1,0 +1,9 @@
+#!/bin/sh
+
+if [ "$1" = --version ]; then
+    echo "castor ${FAKE_CASTOR_VERSION}"
+    exit 0
+fi
+
+printf 'CASTOR_CACHE_DIR=%s\n' "${CASTOR_CACHE_DIR-}"
+printf 'DOCKER_CONFIG=%s\n' "${DOCKER_CONFIG-}"
