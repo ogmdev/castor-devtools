@@ -25,6 +25,7 @@ enum TaskKey: string
     case Shell = 'shell';
     case Test = 'test';
     case Composer = 'composer';
+    case WorktreeInit = 'worktreeInit';
 
     public function isDeclaredByTheProject(): bool
     {

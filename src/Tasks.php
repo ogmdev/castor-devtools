@@ -27,6 +27,7 @@ final readonly class Tasks
         'shell' => 'Ouvre un shell dans le conteneur PHP.',
         'test' => 'Lance la suite de tests dans le conteneur PHP ; écrire -- avant une option que Castor lit aussi, comme --help.',
         'composer' => 'Lance une commande Composer dans un conteneur jetable du service PHP, puis recharge workers et consumers quand elle a changé vendor ; écrire -- avant une option que Castor lit aussi, comme --help.',
+        'worktreeInit' => 'Prépare un worktree git : clone, copie et lie depuis le checkout principal ce que le projet déclare.',
     ];
 
     /**
@@ -54,6 +55,7 @@ final readonly class Tasks
         public string $shell = 'symfony:shell',
         public string $test = 'test:run',
         public string $composer = 'composer:run',
+        public string $worktreeInit = 'worktree:init',
         public array $descriptions = [],
         public array $disabled = [],
         public ?string $default = null,
@@ -90,6 +92,7 @@ final readonly class Tasks
             TaskKey::Shell => $this->shell,
             TaskKey::Test => $this->test,
             TaskKey::Composer => $this->composer,
+            TaskKey::WorktreeInit => $this->worktreeInit,
         };
     }
 
