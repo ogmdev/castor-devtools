@@ -142,15 +142,23 @@ test('the traefik image comes from the workstation, never from a project', funct
         ->and(withEnvironment(['LOCAL_INGRESS_TRAEFIK_IMAGE' => null], fn (): string => (new Ingress(dataDirectory: '/data'))->traefikImage()))->toBe(Ingress::DefaultImage);
 });
 
-test('a running ingress of the same version or newer is kept, an older or unversioned one is recreated', function (): void {
+test('a running ingress of the same version or newer is kept, an older or unversioned one is recreated as open to the local network as it was, unless its image is out of reach', function (): void {
     $ingress = new Ingress(dataDirectory: '/data');
+    $mirrored = new Ingress('mirror.example/traefik:v3.8', '/data');
+    $older = ['version' => '0.1.1', 'dataDirectory' => '/data', 'listenIp' => Ingress::Loopback];
 
     expect($ingress->isUpToDate(Ingress::Version))->toBeTrue()
         ->and($ingress->isUpToDate('9.0.0'))->toBeTrue()
         ->and($ingress->isUpToDate('0.1.1'))->toBeFalse()
         ->and($ingress->isUpToDate(''))->toBeFalse()
         ->and($ingress->upgradeMessage(''))->toContain('an unversioned release', Ingress::Version)
-        ->and($ingress->upgradeMessage('0.1.1'))->toContain('version 0.1.1');
+        ->and($ingress->upgradeMessage('0.1.1'))->toContain('version 0.1.1')
+        ->and($ingress->replacementFor([...$older, 'localNetwork' => true])->buildRestartCommand())->toContain($ingress->localNetworkComposeFile(), '--force-recreate')
+        ->and($ingress->replacementFor([...$older, 'localNetwork' => false])->buildRestartCommand())->not->toContain($ingress->localNetworkComposeFile())
+        ->and($mirrored->buildImageInspectCommand())->toBe(['docker', 'image', 'inspect', 'mirror.example/traefik:v3.8'])
+        ->and($mirrored->buildImagePullCommand())->toBe(['docker', 'pull', 'mirror.example/traefik:v3.8'])
+        ->and($mirrored->imageUnavailableMessage('0.1.1'))->toContain('version 0.1.1', Ingress::Version, 'mirror.example/traefik:v3.8', 'kept as is')
+        ->and($mirrored->imageUnavailableMessage(''))->toContain('an unversioned release');
 });
 
 test('a kept ingress is only reported when it is newer than this project or reads another data directory', function (): void {

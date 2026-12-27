@@ -33,9 +33,9 @@ final readonly class Ingress
 
     public const string LocalNetworkLabel = 'local-ingress.local-network';
 
-    public const string Version = '0.4.0';
+    public const string Version = '0.5.0';
 
-    public const string DefaultImage = 'traefik:v3.6';
+    public const string DefaultImage = 'traefik:v3.8';
 
     public const int HttpPort = 8000;
 
@@ -171,14 +171,31 @@ final readonly class Ingress
         $this->ensureNetwork();
 
         if ($running !== null) {
+            if (! $this->hasImage() && ! $this->pullsImage()) {
+                io()->warning($this->imageUnavailableMessage($running['version']));
+
+                return;
+            }
+
             io()->note($this->upgradeMessage($running['version']));
-            $this->up($this->buildRestartCommand());
+            $replacement = $this->replacementFor($running);
+            $replacement->up($replacement->buildRestartCommand());
 
             return;
         }
 
         $this->ensurePortsAreFree();
         $this->up($this->buildUpCommand());
+    }
+
+    /**
+     * The ingress that replaces a running one: this one, still open to the local network when the running one is.
+     *
+     * @param  RunningIngress  $running
+     */
+    public function replacementFor(array $running): self
+    {
+        return $running['localNetwork'] ? $this->openToLocalNetwork() : $this;
     }
 
     public function restart(): void
@@ -199,8 +216,19 @@ final readonly class Ingress
     {
         return sprintf(
             'The local ingress runs %s, older than the %s this project ships: recreating it. The other projects keep their routes, they only need a recent castor-devtools to keep it from being recreated again.',
-            $runningVersion === '' ? 'an unversioned release' : 'version '.$runningVersion,
+            self::describeVersion($runningVersion),
             self::Version,
+        );
+    }
+
+    public function imageUnavailableMessage(string $runningVersion): string
+    {
+        return sprintf(
+            'The local ingress runs %s, older than the %s this project ships, and the image %s is not on this workstation and could not be pulled: the running ingress is kept as is. The next start tries again; "docker pull %s" shows why the pull fails.',
+            self::describeVersion($runningVersion),
+            self::Version,
+            $this->traefikImage,
+            $this->traefikImage,
         );
     }
 
@@ -375,6 +403,22 @@ final readonly class Ingress
     /**
      * @return list<string>
      */
+    public function buildImageInspectCommand(): array
+    {
+        return ['docker', 'image', 'inspect', $this->traefikImage];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function buildImagePullCommand(): array
+    {
+        return ['docker', 'pull', $this->traefikImage];
+    }
+
+    /**
+     * @return list<string>
+     */
     public function buildUpCommand(): array
     {
         return [...$this->buildComposeBase(), 'up', '-d', '--wait'];
@@ -486,6 +530,21 @@ final readonly class Ingress
     private function networkExists(): bool
     {
         return exit_code($this->buildNetworkInspectCommand(), context()->withQuiet()) === 0;
+    }
+
+    private function hasImage(): bool
+    {
+        return exit_code($this->buildImageInspectCommand(), context()->withQuiet()) === 0;
+    }
+
+    private function pullsImage(): bool
+    {
+        return exit_code($this->buildImagePullCommand()) === 0;
+    }
+
+    private static function describeVersion(string $version): string
+    {
+        return $version === '' ? 'an unversioned release' : 'version '.$version;
     }
 
     /**
