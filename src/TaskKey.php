@@ -23,6 +23,7 @@ enum TaskKey: string
     case Console = 'console';
     case CacheClear = 'cacheClear';
     case Shell = 'shell';
+    case Test = 'test';
 
     public function isDeclaredByTheProject(): bool
     {

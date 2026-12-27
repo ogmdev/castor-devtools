@@ -37,3 +37,12 @@ function shell(): void
 {
     (new SymfonyApp)->openPhpShell();
 }
+
+/**
+ * @param  list<string>  $arguments
+ */
+#[AsTask(description: 'Runs the test suite in the PHP container; write -- before an option Castor reads too, such as --help.')]
+function test(#[AsRawTokens] array $arguments = []): void
+{
+    (new SymfonyApp)->runTests($arguments);
+}

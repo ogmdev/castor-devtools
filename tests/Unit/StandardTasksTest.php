@@ -94,6 +94,7 @@ test('every shipped task takes the name Tasks gives it, so the messages name a t
         'symfony:cache-clear',
         'symfony:console',
         'symfony:shell',
+        'test:run',
     ]);
 });
 

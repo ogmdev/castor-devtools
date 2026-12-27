@@ -25,6 +25,7 @@ final readonly class Tasks
         'console' => 'Lance une commande bin/console dans le conteneur PHP ; écrire -- avant une option que Castor lit aussi, comme --help.',
         'cacheClear' => 'Vide le cache Symfony.',
         'shell' => 'Ouvre un shell dans le conteneur PHP.',
+        'test' => 'Lance la suite de tests dans le conteneur PHP ; écrire -- avant une option que Castor lit aussi, comme --help.',
     ];
 
     /**
@@ -50,6 +51,7 @@ final readonly class Tasks
         public string $console = 'symfony:console',
         public string $cacheClear = 'symfony:cache-clear',
         public string $shell = 'symfony:shell',
+        public string $test = 'test:run',
         public array $descriptions = [],
         public array $disabled = [],
         public ?string $default = null,
@@ -84,6 +86,7 @@ final readonly class Tasks
             TaskKey::Console => $this->console,
             TaskKey::CacheClear => $this->cacheClear,
             TaskKey::Shell => $this->shell,
+            TaskKey::Test => $this->test,
         };
     }
 
