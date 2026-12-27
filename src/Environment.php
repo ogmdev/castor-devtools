@@ -56,7 +56,7 @@ final readonly class Environment
             io()->writeln(sprintf('  %-12s %s', $subdomain, $this->httpsServiceUrl($subdomain)));
         }
 
-        if ($this->isWsl()) {
+        if (Shell::isWsl()) {
             $this->trustCertificateAuthorityOnWindows();
         }
     }
@@ -137,7 +137,7 @@ final readonly class Environment
 
         try {
             if ($this->isTlsConfigured()) {
-                if ($this->isWsl()) {
+                if (Shell::isWsl()) {
                     $this->trustCertificateAuthorityOnWindows(quietWhenTrusted: true);
                 }
 
@@ -317,7 +317,7 @@ final readonly class Environment
             io()->writeln('Command to run: '.$command);
         }
 
-        if ($this->isWsl()) {
+        if (Shell::isWsl()) {
             io()->writeln($this->windowsHostsAdvice());
         }
     }
@@ -494,7 +494,7 @@ final readonly class Environment
             : sprintf('Port %d:', Ingress::HttpPort));
         $this->showProbes($this->serviceUrl(...), $this->buildHttpCheckCommand(...));
 
-        if ($this->isWsl()) {
+        if (Shell::isWsl()) {
             io()->writeln($this->wslForwardingAdvice());
         }
 
@@ -775,10 +775,10 @@ final readonly class Environment
         }
 
         $hasApt = Shell::hasBinary('apt-get');
-        $advice = $this->mkcertInstallAdvice($this->isWsl(), PHP_OS_FAMILY, $hasApt);
+        $advice = $this->mkcertInstallAdvice(Shell::isWsl(), PHP_OS_FAMILY, $hasApt);
 
         $command = $this->mkcertInstallCommand(
-            $this->isWsl(),
+            Shell::isWsl(),
             PHP_OS_FAMILY,
             $hasApt,
             Shell::hasBinary('brew'),
@@ -903,11 +903,6 @@ final readonly class Environment
         $pemPath = $caRoot.'/rootCA.pem';
 
         return is_file($pemPath) ? $pemPath : null;
-    }
-
-    private function isWsl(): bool
-    {
-        return $this->detectsWsl((string) @file_get_contents('/proc/version'));
     }
 
     /**
