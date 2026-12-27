@@ -6,6 +6,7 @@ use Ogmdev\CastorDevtools\Checkout;
 use Ogmdev\CastorDevtools\CommandFailedException;
 use Ogmdev\CastorDevtools\DockerCompose;
 use Ogmdev\CastorDevtools\PhpStan;
+use Ogmdev\CastorDevtools\Rector;
 use Ogmdev\CastorDevtools\SymfonyQualityPreset;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
@@ -21,8 +22,10 @@ function presetFailingOn(string $tool, array &$ran): SymfonyQualityPreset
         ['vendor/bin/phpstan', 'analyse', '--configuration=phpstan.tests.dist.neon'],
     ]]);
 
+    $docker = new DockerCompose($project, Checkout::main('/home/dev/acme'));
+
     return new SymfonyQualityPreset(
-        new PhpStan(new DockerCompose($project, Checkout::main('/home/dev/acme')), project: $project),
+        new PhpStan($docker, project: $project),
         function (array $command) use ($tool, &$ran): void {
             $ran[] = $command;
 
@@ -31,6 +34,7 @@ function presetFailingOn(string $tool, array &$ran): SymfonyQualityPreset
             }
         },
         new SymfonyStyle(new ArrayInput([]), new BufferedOutput),
+        new Rector($docker, project: $project),
     );
 }
 
@@ -53,4 +57,12 @@ test('the fix stops when Rector fails, so PHP CS Fixer never formats a half-appl
 
     expect(presetFailingOn('vendor/bin/rector', $ran)->fix()->run())->toBe(2)
         ->and(array_column($ran, 0))->toBe(['php', 'vendor/bin/rector']);
+});
+
+test('PHPStan and Rector alone stop on a failed warmup, so neither reads a container that was not compiled', function (): void {
+    $ran = [];
+
+    expect(presetFailingOn('php', $ran)->runPhpStan())->toBe(2)
+        ->and(presetFailingOn('php', $ran)->runRector(['--dry-run']))->toBe(2)
+        ->and($ran)->toBe([SymfonyQualityPreset::ContainerWarmup, SymfonyQualityPreset::ContainerWarmup]);
 });

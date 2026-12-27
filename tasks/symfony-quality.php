@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ogmdev\CastorDevtools\Task;
 
 use Castor\Attribute\AsListener;
+use Castor\Attribute\AsRawTokens;
 use Castor\Attribute\AsTask;
 use Castor\Event\FunctionsResolvedEvent;
 use Ogmdev\CastorDevtools\StandardTasks;
@@ -26,4 +27,19 @@ function qualityCheck(): int
 function qualityFix(): int
 {
     return (new SymfonyQualityPreset)->fix()->run();
+}
+
+#[AsTask(description: 'Warms the Symfony cache of the dev environment, then runs the PHPStan analyses of the project.')]
+function phpstan(): int
+{
+    return (new SymfonyQualityPreset)->runPhpStan();
+}
+
+/**
+ * @param  list<string>  $arguments
+ */
+#[AsTask(description: 'Warms the Symfony cache of the dev environment, then runs Rector, which rewrites the code; --dry-run only lists the changes.')]
+function rector(#[AsRawTokens] array $arguments = []): int
+{
+    return (new SymfonyQualityPreset)->runRector($arguments);
 }

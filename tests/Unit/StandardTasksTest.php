@@ -96,6 +96,8 @@ test('every shipped task takes the name Tasks gives it, so the messages name a t
         'env:tls',
         'quality:check',
         'quality:fix',
+        'quality:phpstan',
+        'quality:rector',
         'symfony:cache-clear',
         'symfony:console',
         'symfony:shell',

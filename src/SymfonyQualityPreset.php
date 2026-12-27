@@ -21,6 +21,7 @@ final readonly class SymfonyQualityPreset
         private PhpStan $phpStan = new PhpStan,
         ?Closure $runInPhpService = null,
         private ?SymfonyStyle $output = null,
+        private Rector $rector = new Rector,
     ) {
         $this->runInPhpService = $runInPhpService ?? $this->runOneOffInPhpService(...);
     }
@@ -33,6 +34,23 @@ final readonly class SymfonyQualityPreset
     public function fix(): QualityGate
     {
         return new QualityGate($this->steps($this->fixCommands()), stopOnFailure: true, output: $this->output);
+    }
+
+    public function runPhpStan(): int
+    {
+        $warmupExitCode = $this->exitCodeOfContainerWarmup();
+
+        return $warmupExitCode === 0 ? $this->phpStan->run() : $warmupExitCode;
+    }
+
+    /**
+     * @param  list<string>  $arguments
+     */
+    public function runRector(array $arguments = []): int
+    {
+        $warmupExitCode = $this->exitCodeOfContainerWarmup();
+
+        return $warmupExitCode === 0 ? $this->rector->run($arguments) : $warmupExitCode;
     }
 
     /**
@@ -59,6 +77,17 @@ final readonly class SymfonyQualityPreset
             ['vendor/bin/rector', 'process', '--no-progress-bar'],
             ['vendor/bin/php-cs-fixer', 'fix', '--show-progress=none'],
         ];
+    }
+
+    private function exitCodeOfContainerWarmup(): int
+    {
+        try {
+            ($this->runInPhpService)(self::ContainerWarmup);
+        } catch (CommandFailedException $commandFailedException) {
+            return $commandFailedException->exitCode;
+        }
+
+        return 0;
     }
 
     /**

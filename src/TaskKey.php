@@ -20,6 +20,8 @@ enum TaskKey: string
     case Urls = 'urls';
     case QualityCheck = 'qualityCheck';
     case QualityFix = 'qualityFix';
+    case PhpStan = 'phpstan';
+    case Rector = 'rector';
     case Console = 'console';
     case CacheClear = 'cacheClear';
     case Shell = 'shell';
