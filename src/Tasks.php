@@ -22,6 +22,9 @@ final readonly class Tasks
         'hosts' => 'Déclare les sous-domaines *.{domain} dans /etc/hosts.',
         'qualityCheck' => 'Lance toutes les vérifications en lecture seule : PHPStan, Rector, PHP CS Fixer et règles agent.',
         'qualityFix' => 'Applique Rector puis PHP CS Fixer, qui formate ce que Rector écrit.',
+        'console' => 'Lance une commande bin/console dans le conteneur PHP ; écrire -- avant une option que Castor lit aussi, comme --help.',
+        'cacheClear' => 'Vide le cache Symfony.',
+        'shell' => 'Ouvre un shell dans le conteneur PHP.',
     ];
 
     /**
@@ -44,6 +47,9 @@ final readonly class Tasks
         public string $urls = 'env:urls',
         public string $qualityCheck = 'quality:check',
         public string $qualityFix = 'quality:fix',
+        public string $console = 'symfony:console',
+        public string $cacheClear = 'symfony:cache-clear',
+        public string $shell = 'symfony:shell',
         public array $descriptions = [],
         public array $disabled = [],
         public ?string $default = null,
@@ -75,6 +81,9 @@ final readonly class Tasks
             TaskKey::Urls => $this->urls,
             TaskKey::QualityCheck => $this->qualityCheck,
             TaskKey::QualityFix => $this->qualityFix,
+            TaskKey::Console => $this->console,
+            TaskKey::CacheClear => $this->cacheClear,
+            TaskKey::Shell => $this->shell,
         };
     }
 
