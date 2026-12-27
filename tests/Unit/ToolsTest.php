@@ -32,6 +32,24 @@ test('composer and artisan run in the configured php service', function (): void
         ->toBe(['docker', 'compose', 'exec', '-T', '-e', 'API_ACTIVE=true', 'php-app', 'php', 'artisan', 'route:list']);
 });
 
+test('only a composer command that rewrites vendor asks for a reload, under the abbreviation composer accepts too', function (): void {
+    $composer = new Composer(mainCompose());
+
+    expect($composer->changesVendor(['update', 'symfony/*']))->toBeTrue()
+        ->and($composer->changesVendor(['up']))->toBeTrue()
+        ->and($composer->changesVendor(['--no-interaction', 'require', 'acme/billing']))->toBeTrue()
+        ->and($composer->changesVendor(['rm', 'acme/billing']))->toBeTrue()
+        ->and($composer->changesVendor(['-d', 'packages/billing', 'update']))->toBeTrue()
+        ->and($composer->changesVendor(['--working-dir', 'install', 'show']))->toBeFalse()
+        ->and($composer->changesVendor(['update', '--dry-run']))->toBeFalse()
+        ->and($composer->changesVendor(['require', 'acme/billing', '--no-install']))->toBeFalse()
+        ->and($composer->changesVendor(['require', 'acme/billing', '--no-update']))->toBeFalse()
+        ->and($composer->changesVendor(['install', '--help']))->toBeFalse()
+        ->and($composer->changesVendor(['show', '--outdated']))->toBeFalse()
+        ->and($composer->changesVendor(['audit']))->toBeFalse()
+        ->and($composer->changesVendor([]))->toBeFalse();
+});
+
 test('the test run clears the config cache then runs the suite in parallel', function (): void {
     expect((new Laravel(mainCompose()))->buildTestCommands(['--filter=SomeTest']))->toBe([
         ['php', 'artisan', 'config:clear', '--ansi'],

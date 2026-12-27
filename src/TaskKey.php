@@ -24,6 +24,7 @@ enum TaskKey: string
     case CacheClear = 'cacheClear';
     case Shell = 'shell';
     case Test = 'test';
+    case Composer = 'composer';
 
     public function isDeclaredByTheProject(): bool
     {

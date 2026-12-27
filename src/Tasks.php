@@ -26,6 +26,7 @@ final readonly class Tasks
         'cacheClear' => 'Vide le cache Symfony.',
         'shell' => 'Ouvre un shell dans le conteneur PHP.',
         'test' => 'Lance la suite de tests dans le conteneur PHP ; écrire -- avant une option que Castor lit aussi, comme --help.',
+        'composer' => 'Lance une commande Composer dans un conteneur jetable du service PHP, puis recharge workers et consumers quand elle a changé vendor ; écrire -- avant une option que Castor lit aussi, comme --help.',
     ];
 
     /**
@@ -52,6 +53,7 @@ final readonly class Tasks
         public string $cacheClear = 'symfony:cache-clear',
         public string $shell = 'symfony:shell',
         public string $test = 'test:run',
+        public string $composer = 'composer:run',
         public array $descriptions = [],
         public array $disabled = [],
         public ?string $default = null,
@@ -87,6 +89,7 @@ final readonly class Tasks
             TaskKey::CacheClear => $this->cacheClear,
             TaskKey::Shell => $this->shell,
             TaskKey::Test => $this->test,
+            TaskKey::Composer => $this->composer,
         };
     }
 

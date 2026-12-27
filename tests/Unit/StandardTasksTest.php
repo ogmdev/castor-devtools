@@ -10,11 +10,13 @@ use Ogmdev\CastorDevtools\Tasks;
 const StandardTaskFile = __DIR__.'/../../tasks/standard.php';
 const SymfonyQualityTaskFile = __DIR__.'/../../tasks/symfony-quality.php';
 const SymfonyTaskFile = __DIR__.'/../../tasks/symfony.php';
+const ComposerTaskFile = __DIR__.'/../../tasks/composer.php';
 const ProjectTaskFile = __DIR__.'/../Fixtures/project-tasks.php';
 
 require_once StandardTaskFile;
 require_once SymfonyQualityTaskFile;
 require_once SymfonyTaskFile;
+require_once ComposerTaskFile;
 require_once ProjectTaskFile;
 
 /**
@@ -45,7 +47,7 @@ function taskDescriptorsOf(string ...$files): array
  */
 function configureStandardTasks(array $descriptors, Tasks $tasks, ?Closure $isTaskDeclared = null): array
 {
-    foreach ([StandardTaskFile, SymfonyQualityTaskFile, SymfonyTaskFile] as $file) {
+    foreach ([StandardTaskFile, SymfonyQualityTaskFile, SymfonyTaskFile, ComposerTaskFile] as $file) {
         $descriptors = (new StandardTasks((string) realpath($file), sampleProject(['tasks' => $tasks]), $isTaskDeclared ?? static fn (string $name): bool => false))->configure($descriptors);
     }
 
@@ -73,11 +75,12 @@ function descriptionOf(string $name, array $tasks): string
 }
 
 test('every shipped task takes the name Tasks gives it, so the messages name a task that exists', function (): void {
-    $names = taskNames(configureStandardTasks(taskDescriptorsOf(StandardTaskFile, SymfonyQualityTaskFile, SymfonyTaskFile), new Tasks(urls: 'env:links')));
+    $names = taskNames(configureStandardTasks(taskDescriptorsOf(StandardTaskFile, SymfonyQualityTaskFile, SymfonyTaskFile, ComposerTaskFile), new Tasks(urls: 'env:links')));
 
     sort($names);
 
     expect($names)->toBe([
+        'composer:run',
         'dev:doctor',
         'dev:help',
         'docker:logs',
