@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Ogmdev\CastorDevtools\Ingress;
 use Ogmdev\CastorDevtools\LocalNetwork;
+use Ogmdev\CastorDevtools\Shell;
 use Symfony\Component\Yaml\Yaml;
 
 /**
@@ -49,12 +50,12 @@ test('under wsl, the name and address are those of windows, where docker desktop
     $ubuntu = 'Linux version 6.8.0-48-generic (buildd@lcy02-amd64-010) (x86_64-linux-gnu-gcc-13 (Ubuntu 13.2.0-23ubuntu4) 13.2.0, GNU ld (GNU Binutils for Ubuntu) 2.42) #48-Ubuntu SMP PREEMPT_DYNAMIC Fri Sep 27 14:04:52 UTC 2024';
     $wsl = localNetwork(osFamily: 'Linux', wsl: true);
 
-    expect(LocalNetwork::isWsl($wsl2, null, false))->toBeTrue()
-        ->and(LocalNetwork::isWsl($wsl1, null, false))->toBeTrue()
-        ->and(LocalNetwork::isWsl($ubuntu, 'Ubuntu-24.04', false))->toBeTrue()
-        ->and(LocalNetwork::isWsl($wsl2, null, true))->toBeFalse()
-        ->and(LocalNetwork::isWsl($ubuntu, null, false))->toBeFalse()
-        ->and(LocalNetwork::isWsl('', '', false))->toBeFalse()
+    expect(Shell::detectsWsl($wsl2, null, false))->toBeTrue()
+        ->and(Shell::detectsWsl($wsl1, null, false))->toBeTrue()
+        ->and(Shell::detectsWsl($ubuntu, 'Ubuntu-24.04', false))->toBeTrue()
+        ->and(Shell::detectsWsl($wsl2, null, true))->toBeFalse()
+        ->and(Shell::detectsWsl($ubuntu, null, false))->toBeFalse()
+        ->and(Shell::detectsWsl('', '', false))->toBeFalse()
         ->and($wsl->buildHostNameCommand())->toBe(['hostname.exe'])
         ->and($wsl->buildIpAddressCommands())->toBe([['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', 'Find-NetRoute -RemoteIPAddress 1.1.1.1 | Where-Object IPAddress | Select-Object -First 1 -ExpandProperty IPAddress']])
         ->and(LocalNetwork::bonjourName("DESKTOP-4F2K9QZ\r\n"))->toBe('desktop-4f2k9qz.local')

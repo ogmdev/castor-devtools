@@ -18,4 +18,21 @@ final readonly class Shell
     {
         return new ExecutableFinder()->find($binary) !== null;
     }
+
+    public static function isWsl(): bool
+    {
+        return PHP_OS_FAMILY === 'Linux' && self::detectsWsl(
+            (string) @file_get_contents('/proc/version'),
+            getenv('WSL_DISTRO_NAME') ?: null,
+            file_exists('/.dockerenv') || file_exists('/run/.containerenv'),
+        );
+    }
+
+    /**
+     * A container on Docker Desktop for Windows runs the kernel of WSL without being a WSL distribution.
+     */
+    public static function detectsWsl(string $kernelVersion, ?string $distroName, bool $inContainer): bool
+    {
+        return ($distroName !== null && $distroName !== '') || (! $inContainer && stripos($kernelVersion, 'microsoft') !== false);
+    }
 }

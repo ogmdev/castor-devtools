@@ -45,19 +45,7 @@ final readonly class LocalNetwork
     ) {
         $this->project = $project ?? CurrentProject::get();
         $this->ingress = $ingress ?? new Ingress;
-        $this->wsl = $wsl ?? ($osFamily === 'Linux' && self::isWsl(
-            (string) @file_get_contents('/proc/version'),
-            getenv('WSL_DISTRO_NAME') ?: null,
-            file_exists('/.dockerenv') || file_exists('/run/.containerenv'),
-        ));
-    }
-
-    /**
-     * A container on Docker Desktop for Windows runs the kernel of WSL without being a WSL distribution.
-     */
-    public static function isWsl(string $kernelVersion, ?string $distroName, bool $inContainer): bool
-    {
-        return ($distroName !== null && $distroName !== '') || (! $inContainer && stripos($kernelVersion, 'microsoft') !== false);
+        $this->wsl = $wsl ?? ($osFamily === 'Linux' && Shell::isWsl());
     }
 
     /**
@@ -356,11 +344,11 @@ final readonly class LocalNetwork
      */
     public function buildTraefikConfig(string $service, array $names, bool $defaultCertificate = true): string
     {
-        $router = $this->slug().self::LanSuffix;
+        $router = $this->project->domainSlug().self::LanSuffix;
         $rule = implode(' || ', array_map(static fn (string $name): string => 'Host(`'.$name.'`)', $names));
         $reference = str_contains($service, '@') ? $service : $service.'@docker';
-        $certFile = '/etc/traefik/certs/'.basename($this->certificateFile());
-        $keyFile = '/etc/traefik/certs/'.basename($this->keyFile());
+        $certFile = $this->ingress->certificatePathInContainer($this->certificateFile());
+        $keyFile = $this->ingress->certificatePathInContainer($this->keyFile());
 
         return "http:\n"
             ."  routers:\n"
@@ -728,11 +716,6 @@ final readonly class LocalNetwork
             static fn (string $route): string => basename($route, self::LanSuffix.'.yaml'),
             array_filter($routes, fn (string $route): bool => $route !== $this->dynamicFile()),
         ));
-    }
-
-    private function slug(): string
-    {
-        return (string) preg_replace('/[^a-z0-9]+/', '-', strtolower($this->project->domain));
     }
 
     /**

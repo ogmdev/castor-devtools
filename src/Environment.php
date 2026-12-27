@@ -75,7 +75,7 @@ final readonly class Environment
      */
     public function tlsDirectories(): array
     {
-        return [$this->ingress->certificatesDirectory(), $this->ingress->dynamicDirectory()];
+        return $this->ingress->dataDirectories();
     }
 
     public function certificateFile(): string
@@ -242,13 +242,13 @@ final readonly class Environment
     {
         return "tls:\n"
             ."  certificates:\n"
-            .'    - certFile: /etc/traefik/certs/'.$this->project->domain.".pem\n"
-            .'      keyFile: /etc/traefik/certs/'.$this->project->domain.".key.pem\n";
+            .'    - certFile: '.$this->ingress->certificatePathInContainer($this->certificateFile())."\n"
+            .'      keyFile: '.$this->ingress->certificatePathInContainer($this->keyFile())."\n";
     }
 
     public function buildHttpsRedirectConfig(): string
     {
-        $name = 'https-redirect-'.$this->slug();
+        $name = 'https-redirect-'.$this->project->domainSlug();
 
         return "http:\n"
             ."  routers:\n"
@@ -766,11 +766,6 @@ final readonly class Environment
     private function probe(array $command): string
     {
         return trim(run($command, context()->withAllowFailure()->withQuiet())->getOutput());
-    }
-
-    private function slug(): string
-    {
-        return (string) preg_replace('/[^a-z0-9]+/', '-', strtolower($this->project->domain));
     }
 
     private function ensureMkcertInstalled(): void

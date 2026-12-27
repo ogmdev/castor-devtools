@@ -91,6 +91,11 @@ final readonly class Project
         }
     }
 
+    public function domainSlug(): string
+    {
+        return (string) preg_replace('/[^a-z0-9]+/', '-', strtolower($this->domain));
+    }
+
     public function nodeContainerName(): string
     {
         return $this->name.'-node';

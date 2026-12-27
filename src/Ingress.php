@@ -48,6 +48,8 @@ final readonly class Ingress
 
     public const string EveryInterface = '0.0.0.0';
 
+    private const string CertificatesDirectoryInContainer = '/etc/traefik/certs';
+
     private string $traefikImage;
 
     private string $dataDirectory;
@@ -124,6 +126,19 @@ final readonly class Ingress
     public function dynamicDirectory(): string
     {
         return $this->dataDirectory.'/dynamic';
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function dataDirectories(): array
+    {
+        return [$this->certificatesDirectory(), $this->dynamicDirectory()];
+    }
+
+    public function certificatePathInContainer(string $certificateFile): string
+    {
+        return self::CertificatesDirectoryInContainer.'/'.basename($certificateFile);
     }
 
     public function composeFile(): string
@@ -430,7 +445,7 @@ final readonly class Ingress
 
     public function ensureDataDirectories(): void
     {
-        fs()->mkdir([$this->certificatesDirectory(), $this->dynamicDirectory()], 0755);
+        fs()->mkdir($this->dataDirectories(), 0755);
     }
 
     private function ensurePortsAreFree(): void
