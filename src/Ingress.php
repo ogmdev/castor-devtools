@@ -12,6 +12,9 @@ use function Castor\fs;
 use function Castor\io;
 use function Castor\run;
 
+/**
+ * @phpstan-type RunningIngress array{version: string, dataDirectory: string, listenIp: string, localNetwork: bool}
+ */
 final readonly class Ingress
 {
     public const string Network = 'local-ingress';
@@ -241,7 +244,7 @@ final readonly class Ingress
     }
 
     /**
-     * @return array{version: string, dataDirectory: string, listenIp: string, localNetwork: bool}|null
+     * @return RunningIngress|null
      */
     public function parseRunningIngress(string $output): ?array
     {
@@ -434,7 +437,7 @@ final readonly class Ingress
     }
 
     /**
-     * @return array{version: string, dataDirectory: string, listenIp: string, localNetwork: bool}|null
+     * @return RunningIngress|null
      */
     private function runningIngress(): ?array
     {

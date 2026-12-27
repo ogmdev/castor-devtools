@@ -14,6 +14,9 @@ use function Castor\io;
 use function Castor\parallel;
 use function Castor\run;
 
+/**
+ * @phpstan-import-type RunningContainer from IngressRouting
+ */
 final readonly class Environment
 {
     private const int ProbeTimeout = 3;
@@ -342,7 +345,7 @@ final readonly class Environment
     }
 
     /**
-     * @param  list<array{name: string, project: string, labels: array<string, string>, networks: list<string>, health: string}>|null  $containers
+     * @param  list<RunningContainer>|null  $containers
      * @return list<Finding>
      */
     public function routingFindings(?array $containers = null): array
@@ -812,7 +815,7 @@ final readonly class Environment
         io()->writeln('Certificate directories are unusable, missing or owned by root: Docker creates missing bind-mount sources on the first "docker compose up", before mkcert could write into them.');
 
         $command = $this->buildTlsDirectoryOwnershipCommand(
-            sprintf('%d:%d', posix_getuid(), posix_getgid()),
+            Shell::hostUser(),
             $unwritable,
         );
 

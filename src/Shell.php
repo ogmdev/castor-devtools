@@ -6,6 +6,8 @@ namespace Ogmdev\CastorDevtools;
 
 use Symfony\Component\Process\ExecutableFinder;
 
+use function Castor\capture;
+
 /**
  * @internal
  */
@@ -17,6 +19,11 @@ final readonly class Shell
     public static function hasBinary(string $binary): bool
     {
         return new ExecutableFinder()->find($binary) !== null;
+    }
+
+    public static function hostUser(): string
+    {
+        return sprintf('%s:%s', capture('id -u'), capture('id -g'));
     }
 
     public static function isWsl(): bool

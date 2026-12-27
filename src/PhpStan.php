@@ -20,18 +20,18 @@ final readonly class PhpStan
      */
     public function run(array $arguments = []): int
     {
-        try {
-            if ($arguments !== []) {
-                io()->note('Ignoring PHPStan arguments to keep local analysis identical to CI and preserve the result cache.');
-            }
+        if ($arguments !== []) {
+            io()->note('Ignoring PHPStan arguments to keep local analysis identical to CI and preserve the result cache.');
+        }
 
-            io()->note($this->git->describeWorkingTree());
+        io()->note($this->git->describeWorkingTree());
 
-            foreach ($this->buildCommands() as $command) {
-                $this->docker->runOneOffCommandInService($this->docker->phpService(), $command, suppressCastorError: true);
+        foreach ($this->buildCommands() as $command) {
+            $exitCode = $this->docker->exitCodeOfOneOffCommandInService($this->docker->phpService(), $command);
+
+            if ($exitCode !== 0) {
+                return $exitCode;
             }
-        } catch (CommandFailedException $commandFailedException) {
-            return $commandFailedException->exitCode;
         }
 
         return 0;

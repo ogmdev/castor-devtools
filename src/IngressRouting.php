@@ -7,12 +7,15 @@ namespace Ogmdev\CastorDevtools;
 use function Castor\context;
 use function Castor\run;
 
+/**
+ * @phpstan-type RunningContainer array{name: string, project: string, labels: array<string, string>, networks: list<string>, health: string}
+ */
 final readonly class IngressRouting
 {
     private const string RouterLabel = '/^traefik\.http\.routers\.([^.]+)\.rule$/';
 
     /**
-     * @return list<array{name: string, project: string, labels: array<string, string>, networks: list<string>, health: string}>
+     * @return list<RunningContainer>
      */
     public function runningContainers(): array
     {
@@ -28,7 +31,7 @@ final readonly class IngressRouting
     }
 
     /**
-     * @return list<array{name: string, project: string, labels: array<string, string>, networks: list<string>, health: string}>
+     * @return list<RunningContainer>
      */
     public function parseInspect(string $json): array
     {
@@ -65,7 +68,7 @@ final readonly class IngressRouting
     }
 
     /**
-     * @param  list<array{name: string, project: string, labels: array<string, string>, networks: list<string>, health: string}>  $containers
+     * @param  list<RunningContainer>  $containers
      * @return list<string>
      */
     public function unroutedContainers(array $containers): array
@@ -98,7 +101,7 @@ final readonly class IngressRouting
     /**
      * Traefik skips a container until its healthcheck passes: its vhosts answer 404 meanwhile.
      *
-     * @param  list<array{name: string, project: string, labels: array<string, string>, networks: list<string>, health: string}>  $containers
+     * @param  list<RunningContainer>  $containers
      * @return array<string, 'starting'|'unhealthy'>
      */
     public function skippedUnhealthyContainers(array $containers): array
@@ -119,7 +122,7 @@ final readonly class IngressRouting
     }
 
     /**
-     * @param  list<array{name: string, project: string, labels: array<string, string>, networks: list<string>, health: string}>  $containers
+     * @param  list<RunningContainer>  $containers
      * @return list<string>
      */
     public function duplicateRoutes(array $containers): array
@@ -160,7 +163,7 @@ final readonly class IngressRouting
      * the one the router names (with or without its @docker suffix), else the router itself when a service of that name is declared.
      * Routers served by another provider (noop@internal of a redirect, api@internal) are passed over.
      *
-     * @param  list<array{name: string, project: string, labels: array<string, string>, networks: list<string>, health: string}>  $containers
+     * @param  list<RunningContainer>  $containers
      */
     public function routedService(array $containers, string $host): ?string
     {
@@ -214,7 +217,7 @@ final readonly class IngressRouting
     }
 
     /**
-     * @param  array{name: string, project: string, labels: array<string, string>, networks: list<string>, health: string}  $container
+     * @param  RunningContainer  $container
      */
     private function isRouted(array $container): bool
     {
@@ -222,7 +225,7 @@ final readonly class IngressRouting
     }
 
     /**
-     * @param  array{name: string, project: string, labels: array<string, string>, networks: list<string>, health: string}  $container
+     * @param  RunningContainer  $container
      */
     private function describe(array $container): string
     {

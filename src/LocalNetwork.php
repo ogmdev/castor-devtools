@@ -15,6 +15,8 @@ use function Castor\run;
 /**
  * Serves the project over https to the other devices of the local network (a phone, a tablet, another machine),
  * through the Symfony CLI server or the shared ingress, with a mkcert certificate for the workstation's Bonjour name and address.
+ *
+ * @phpstan-import-type RunningContainer from IngressRouting
  */
 final readonly class LocalNetwork
 {
@@ -311,7 +313,7 @@ final readonly class LocalNetwork
     /**
      * The Traefik service, declared by the project's own labels, that the local network route forwards to.
      *
-     * @param  list<array{name: string, project: string, labels: array<string, string>, networks: list<string>, health: string}>  $containers
+     * @param  list<RunningContainer>  $containers
      */
     public function routedService(array $containers): ?string
     {

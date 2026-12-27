@@ -17,13 +17,7 @@ final readonly class Pint
     {
         io()->note($this->git->describeWorkingTree());
 
-        try {
-            $this->docker->runOneOffCommandInService($this->docker->phpService(), $this->buildCommand($arguments), suppressCastorError: true);
-        } catch (CommandFailedException $commandFailedException) {
-            return $commandFailedException->exitCode;
-        }
-
-        return 0;
+        return $this->docker->exitCodeOfOneOffCommandInService($this->docker->phpService(), $this->buildCommand($arguments));
     }
 
     /**

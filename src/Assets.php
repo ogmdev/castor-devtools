@@ -12,12 +12,13 @@ final readonly class Assets
 {
     private Environment $environment;
 
-    private Project $project;
+    private Node $node;
 
-    public function __construct(private string $projectDirectory, ?Environment $environment = null, ?Project $project = null)
+    public function __construct(string $projectDirectory, ?Environment $environment = null, ?Project $project = null)
     {
-        $this->project = $project ?? CurrentProject::get();
-        $this->environment = $environment ?? new Environment($this->project);
+        $project ??= CurrentProject::get();
+        $this->environment = $environment ?? new Environment($project);
+        $this->node = new Node($projectDirectory, $project);
     }
 
     public function buildAssets(string $action, bool $clean = false, bool $pull = false): void
@@ -29,13 +30,12 @@ final readonly class Assets
         }
 
         if ($pull) {
-            run(['docker', 'pull', $this->project->nodeImage]);
+            $this->node->pullImage();
         }
 
-        $node = new Node($this->projectDirectory, $this->project);
-        $node->stopRunningContainer();
+        $this->node->stopRunningContainer();
 
-        run($this->buildDockerRunCommand($action, $clean, $node->hostUser()), InteractiveContext::whenSupported());
+        run($this->buildDockerRunCommand($action, $clean, $this->node->hostUser()), InteractiveContext::whenSupported());
     }
 
     /**
@@ -43,25 +43,30 @@ final readonly class Assets
      */
     public function buildDockerRunCommand(string $action, bool $clean = false, string $user = '1000:1000'): array
     {
-        $this->assertSupportedAction($action);
-        $node = new Node($this->projectDirectory, $this->project);
-
-        return $node->buildDockerRunCommand([
-            $node->buildNpmShellCommand(['ci']),
-            $node->buildNpmShellCommand(['run', $action]),
-        ], $clean, $user, $action === 'dev' ? $this->environment->viteContainerOptions() : []);
+        return $this->node->buildDockerRunCommand(
+            $this->npmCommands($action),
+            $clean,
+            $user,
+            $action === 'dev' ? $this->environment->viteContainerOptions() : [],
+        );
     }
 
     public function buildAssetShellCommand(string $action, bool $clean = false): string
     {
+        return $this->node->buildShellCommand($this->npmCommands($action), $clean);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function npmCommands(string $action): array
+    {
         $this->assertSupportedAction($action);
 
-        $node = new Node($this->projectDirectory, $this->project);
-
-        return $node->buildShellCommand([
-            $node->buildNpmShellCommand(['ci']),
-            $node->buildNpmShellCommand(['run', $action]),
-        ], $clean);
+        return [
+            $this->node->buildNpmShellCommand(['ci']),
+            $this->node->buildNpmShellCommand(['run', $action]),
+        ];
     }
 
     private function assertSupportedAction(string $action): void

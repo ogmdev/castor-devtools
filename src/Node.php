@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Ogmdev\CastorDevtools;
 
-use function Castor\capture;
 use function Castor\context;
 use function Castor\run;
 
@@ -25,7 +24,7 @@ final readonly class Node
     public function runNpmCommand(array $arguments, bool $clean = false, bool $pull = false, bool $interactive = true): void
     {
         if ($pull) {
-            run(['docker', 'pull', $this->project->nodeImage]);
+            $this->pullImage();
         }
 
         $this->stopRunningContainer();
@@ -39,6 +38,11 @@ final readonly class Node
         }
 
         run($command);
+    }
+
+    public function pullImage(): void
+    {
+        run(['docker', 'pull', $this->project->nodeImage]);
     }
 
     public function stopRunningContainer(): void
@@ -118,7 +122,7 @@ final readonly class Node
 
     public function hostUser(): string
     {
-        return sprintf('%s:%s', trim(capture('id -u')), trim(capture('id -g')));
+        return Shell::hostUser();
     }
 
     /**

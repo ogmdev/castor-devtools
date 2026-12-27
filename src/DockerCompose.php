@@ -190,9 +190,7 @@ final readonly class DockerCompose
      */
     public function builtImagesByService(string $composeConfigJson): array
     {
-        $decoded = json_decode($composeConfigJson, true);
-        $projectName = is_array($decoded) && is_string($decoded['name'] ?? null) ? $decoded['name'] : null;
-        $services = is_array($decoded) && is_array($decoded['services'] ?? null) ? $decoded['services'] : [];
+        ['name' => $projectName, 'services' => $services] = $this->readComposeConfig($composeConfigJson);
 
         $images = [];
 
@@ -216,8 +214,7 @@ final readonly class DockerCompose
      */
     public function servicesWhoseImageIsNotBuilt(string $composeConfigJson): array
     {
-        $decoded = json_decode($composeConfigJson, true);
-        $services = is_array($decoded) && is_array($decoded['services'] ?? null) ? $decoded['services'] : [];
+        $services = $this->readComposeConfig($composeConfigJson)['services'];
 
         $builtImages = [];
 
@@ -240,6 +237,19 @@ final readonly class DockerCompose
         }
 
         return $servicesToPull;
+    }
+
+    /**
+     * @return array{name: ?string, services: array<mixed>}
+     */
+    private function readComposeConfig(string $composeConfigJson): array
+    {
+        $decoded = json_decode($composeConfigJson, true);
+
+        return [
+            'name' => is_array($decoded) && is_string($decoded['name'] ?? null) ? $decoded['name'] : null,
+            'services' => is_array($decoded) && is_array($decoded['services'] ?? null) ? $decoded['services'] : [],
+        ];
     }
 
     private function imageWithDefaultTag(string $image): string
@@ -365,22 +375,29 @@ final readonly class DockerCompose
      */
     public function runOneOffCommandInService(string $service, array $command, array $environment = [], bool $suppressCastorError = false): void
     {
-        $this->ensureDockerDaemonIsRunning();
-        $this->project->warnBeforeBuild();
-        new HostPlatformBaseImages($this)->warnBeforeImplicitBuild();
-
         if (! $suppressCastorError) {
+            $this->prepareOneOffCommand();
             run($this->buildRunCommand($service, $command, $environment));
 
             return;
         }
 
-        $process = run($this->buildRunCommand($service, $command, $environment), context()->withAllowFailure());
-        $exitCode = $process->getExitCode() ?? 1;
+        $exitCode = $this->exitCodeOfOneOffCommandInService($service, $command, $environment);
 
         if ($exitCode !== 0) {
             throw new CommandFailedException($exitCode);
         }
+    }
+
+    /**
+     * @param  list<string>  $command
+     * @param  array<string, string>  $environment
+     */
+    public function exitCodeOfOneOffCommandInService(string $service, array $command, array $environment = []): int
+    {
+        $this->prepareOneOffCommand();
+
+        return exit_code($this->buildRunCommand($service, $command, $environment));
     }
 
     /**
@@ -597,6 +614,13 @@ final readonly class DockerCompose
             ...($this->project->frankenPhpWorkerMode ? [$this->phpService()] : []),
             ...$this->project->consumerServices,
         ];
+    }
+
+    private function prepareOneOffCommand(): void
+    {
+        $this->ensureDockerDaemonIsRunning();
+        $this->project->warnBeforeBuild();
+        new HostPlatformBaseImages($this)->warnBeforeImplicitBuild();
     }
 
     private function ensureDockerDaemonIsRunning(): void
