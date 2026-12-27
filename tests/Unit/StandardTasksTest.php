@@ -76,6 +76,7 @@ test('every shipped task takes the name Tasks gives it, so the messages name a t
     sort($names);
 
     expect($names)->toBe([
+        'dev:doctor',
         'dev:help',
         'docker:logs',
         'docker:rebuild-containers',
@@ -132,7 +133,7 @@ test('the task Tasks names as default is the one castor runs without a task name
 
     expect(array_values($defaults))->toBe(['dev:help'])
         ->and(fn (): Tasks => new Tasks(default: 'halp'))->toThrow(InvalidArgumentException::class, 'Unknown task "halp" in the "default" argument')
-        ->and(fn (): Tasks => new Tasks(default: 'doctor'))->toThrow(InvalidArgumentException::class, 'names "doctor", which no standard task runs')
+        ->and(fn (): Tasks => new Tasks(default: 'assetsDev'))->toThrow(InvalidArgumentException::class, 'names "assetsDev", which no standard task runs')
         ->and(fn (): Tasks => new Tasks(disabled: ['help'], default: 'help'))->toThrow(InvalidArgumentException::class, 'names "help", which no standard task runs')
         ->and(fn (): array => configureStandardTasks(taskDescriptorsOf(StandardTaskFile), new Tasks(default: 'help'), static fn (string $name): bool => $name === 'dev:help'))->toThrow(LogicException::class, 'The project declares "dev:help"');
 });

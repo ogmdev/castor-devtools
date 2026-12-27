@@ -23,6 +23,6 @@ enum TaskKey: string
 
     public function isDeclaredByTheProject(): bool
     {
-        return $this === self::AssetsDev || $this === self::Doctor;
+        return $this === self::AssetsDev;
     }
 }

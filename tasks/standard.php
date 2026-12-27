@@ -9,6 +9,7 @@ use Castor\Attribute\AsTask;
 use Castor\Event\FunctionsResolvedEvent;
 use Ogmdev\CastorDevtools\DeveloperGuide;
 use Ogmdev\CastorDevtools\DockerCompose;
+use Ogmdev\CastorDevtools\Doctor;
 use Ogmdev\CastorDevtools\Environment;
 use Ogmdev\CastorDevtools\Ingress;
 use Ogmdev\CastorDevtools\StandardTasks;
@@ -23,6 +24,12 @@ function configure_standard_tasks(FunctionsResolvedEvent $event): void
 function help(): void
 {
     (new DeveloperGuide)->showEverydayCommands();
+}
+
+#[AsTask(description: 'Diagnoses the local environment: subdomains, certificates, Docker, ingress and vhosts.')]
+function doctor(): int
+{
+    return (new Doctor)->run();
 }
 
 #[AsTask(description: 'Starts the shared ingress, then the containers, or one service with --service=.')]

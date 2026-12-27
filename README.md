@@ -23,7 +23,7 @@ The package needs Castor 1.9 or later. Castor installs it from `castor.composer.
 }
 ```
 
-Run `castor composer update` once and commit `castor.composer.lock`. A project installed before the package was on Packagist declares a `vcs` repository for it: remove that `repositories` entry, run `castor composer update ogmdev/castor-devtools` and commit the lock file, so Composer stops querying GitHub for it. To move a project to a newer minor version, raise the constraint in `castor.composer.json`, run `castor composer update` again and commit the lock file: 0.3 adds `Project::symfony()`, `SymfonyApp` and `testCommands`, and `runArtisanCommand()` now allocates a terminal when Castor runs in one; 0.4 adds `LocalNetwork` (see [The local network](#the-local-network)); 0.5 serves the local network on a `lan` entrypoint of its own, on port 8444, and keeps ports 8000 and 8443 on `LOCAL_INGRESS_LISTEN_IP`: `Ingress::listeningOn()` is removed in favour of `openToLocalNetwork()` and `runsOpenToLocalNetwork()`, and a task that checks the local network through the ingress passes `Ingress::LanHttpsPort` to `check()` instead of `Ingress::HttpsPort`; 0.5.5 ships [standard tasks](#standard-tasks): a project that imports them drops its own copies, or keeps those it changed; 0.6 checks the base images against the platform of the Docker engine (see [Base images and the engine platform](#base-images-and-the-engine-platform)): `rebuildContainers()` keeps a local base image the registry does not publish for the engine, and the doctor gains an `Image platform` step; 0.7 reloads the FrankenPHP workers and the consumers a project declares (see [Long-running processes](#long-running-processes)), and the doctor reports a PHP fatal error served behind a 200. Castor loads `.castor/vendor/autoload.php` on every run. Remote imports are an experimental Castor feature, and `castor --no-remote` (or `CASTOR_NO_REMOTE=1`) disables this package along with every other remote import.
+Run `castor composer update` once and commit `castor.composer.lock`. A project installed before the package was on Packagist declares a `vcs` repository for it: remove that `repositories` entry, run `castor composer update ogmdev/castor-devtools` and commit the lock file, so Composer stops querying GitHub for it. To move a project to a newer minor version, raise the constraint in `castor.composer.json`, run `castor composer update` again and commit the lock file: 0.3 adds `Project::symfony()`, `SymfonyApp` and `testCommands`, and `runArtisanCommand()` now allocates a terminal when Castor runs in one; 0.4 adds `LocalNetwork` (see [The local network](#the-local-network)); 0.5 serves the local network on a `lan` entrypoint of its own, on port 8444, and keeps ports 8000 and 8443 on `LOCAL_INGRESS_LISTEN_IP`: `Ingress::listeningOn()` is removed in favour of `openToLocalNetwork()` and `runsOpenToLocalNetwork()`, and a task that checks the local network through the ingress passes `Ingress::LanHttpsPort` to `check()` instead of `Ingress::HttpsPort`; 0.5.5 ships [standard tasks](#standard-tasks): a project that imports them drops its own copies, or keeps those it changed; 0.6 checks the base images against the platform of the Docker engine (see [Base images and the engine platform](#base-images-and-the-engine-platform)): `rebuildContainers()` keeps a local base image the registry does not publish for the engine, and the doctor gains an `Image platform` step; 0.7 reloads the FrankenPHP workers and the consumers a project declares (see [Long-running processes](#long-running-processes)), and the doctor reports a PHP fatal error served behind a 200; 0.8 ships `dev:doctor` as a standard task: a project whose own task only calls `Doctor::run()` drops it, and `Tasks(default: 'doctor')` is accepted; it also removes the public symbols the package no longer called: `Environment::showDoctor()` gives way to `Doctor::run()`, `Tasks::names()` to `Tasks::name()` and `Tasks::ProjectDeclaredTasks` to `TaskKey::isDeclaredByTheProject()`, while `Environment::detectsWsl()`, `Environment::wslForwardingAdvice()`, `Environment::buildHttpCheckCommand()`, `LocalNetwork::isWsl()` and `Assets::buildAssetShellCommand()` go without a replacement; `Tasks::isDisabled()` and `Tasks::isDefault()` take a `TaskKey` instead of a string; `Environment` detects WSL by the rule of [the local network](#the-local-network), so a container on Docker Desktop for Windows is no longer taken for a distribution; and `WorktreeSetup` copies a file with its mode, so a `.env` at `0600` stays private. Castor loads `.castor/vendor/autoload.php` on every run. Remote imports are an experimental Castor feature, and `castor --no-remote` (or `CASTOR_NO_REMOTE=1`) disables this package along with every other remote import.
 
 The package has no runtime dependency: the Castor binary provides the functions it calls, and a `conflict` on `jolicode/castor <1.9` refuses older ones. Tests that exercise these classes in the application can therefore also require it as a Composer `require-dev` from Packagist, without any version conflict.
 
@@ -50,11 +50,9 @@ The script keeps the checksums instead of reading `SHA256SUMS` on each install: 
 
 defined('CASTOR_USE_CHDIR') || define('CASTOR_USE_CHDIR', true);
 
-use Castor\Attribute\AsTask;
 use Ogmdev\CastorDevtools\Checkout;
 use Ogmdev\CastorDevtools\CurrentCheckout;
 use Ogmdev\CastorDevtools\CurrentProject;
-use Ogmdev\CastorDevtools\Doctor;
 use Ogmdev\CastorDevtools\Project;
 use Ogmdev\CastorDevtools\Tasks;
 
@@ -72,12 +70,6 @@ CurrentProject::use(new Project(
     projectMountedServicePrefixes: ['php'],
     tasks: new Tasks(executable: 'castor'),
 ));
-
-#[AsTask(name: 'dev:doctor')]
-function doctor(): int
-{
-    return (new Doctor)->run();
-}
 ```
 
 Every option of `Project` but `name`, `domain` and `subdomains` has a default, the Laravel one (`Project::symfony()` starts from the Symfony ones):
@@ -118,6 +110,7 @@ import('composer://ogmdev/castor-devtools', file: 'tasks/standard.php');
 | `Tasks` argument | Default name | Runs |
 |---|---|---|
 | `help` | `dev:help` | `DeveloperGuide::showEverydayCommands()` |
+| `doctor` | `dev:doctor` | `Doctor::run()`, with the generic checks |
 | `start` | `docker:start` | `Ingress::ensureRunning()`, `DockerCompose::startContainers()`, `Environment::ensureTlsOnStart()`; `--service=` |
 | `stop` | `docker:stop` | `DockerCompose::stopContainers()`; `--service=` |
 | `restart` | `docker:restart` | `DockerCompose::restartContainers()`; `--service=` |
@@ -142,9 +135,9 @@ tasks: new Tasks(disabled: ['hosts', 'rebuildContainers']),
 tasks: new Tasks(default: 'help'),
 ```
 
-A project that replaces that task, or wants its own `assetsDev` or `doctor` task by default, marks it with `#[AsTask(default: true)]` instead: the boot fails when `default` names a task the project declares or `disabled` drops, rather than falling back to the task list.
+A project that replaces that task, or wants its own `assetsDev` task by default, marks it with `#[AsTask(default: true)]` instead: the boot fails when `default` names a task the project declares or `disabled` drops, rather than falling back to the task list.
 
-`Tasks` names the standard tasks, and the messages name them through the same arguments, so a renamed task and the message that tells the developer to run it stay in step. `executable` is the command the messages print, `castor` by default and `./castor` for [the wrapper script](#the-castor-wrapper); `assetsDev` (`assets:dev`) and `doctor` (`dev:doctor`) name tasks the project declares itself. A message of the project's own names a task the same way, with `$project->task(TaskKey::Tls)`: `TaskKey` has one case per argument.
+`Tasks` names the standard tasks, and the messages name them through the same arguments, so a renamed task and the message that tells the developer to run it stay in step. `executable` is the command the messages print, `castor` by default and `./castor` for [the wrapper script](#the-castor-wrapper); `assetsDev` (`assets:dev`) names a task the project declares itself. A message of the project's own names a task the same way, with `$project->task(TaskKey::Tls)`: `TaskKey` has one case per argument.
 
 The descriptions are in English. `descriptions` replaces them, keyed by `Tasks` argument like `disabled`, and `Tasks::FrenchDescriptions` holds a French set; `{domain}` stands for the domain of the project. A key `Tasks` does not know fails the boot, so a typo never leaves a task on:
 
@@ -316,7 +309,7 @@ function doctor(): int
 
 `Doctor::run()` walks through the checks, draws an elephant that leaves one footprint per check (coloured by its result) in an interactive terminal, then prints only what needs a gesture: the finding, the fix, the time it takes and the documentation. It changes nothing on the stack, and returns `1` when something blocks.
 
-The generic checks come first: local subdomains, TLS certificates, Docker, the platform of the built images, the local ingress and the stack vhosts, where a page that is a PHP fatal error blocks even behind a 200. A project adds its own after them, or replaces them:
+The generic checks come first: local subdomains, TLS certificates, Docker, the platform of the built images, the local ingress and the stack vhosts, where a page that is a PHP fatal error blocks even behind a 200. A project adds its own after them, or replaces them, in a `dev:doctor` task of its own, which replaces the [standard one](#standard-tasks):
 
 ```php
 (new Doctor(steps: [

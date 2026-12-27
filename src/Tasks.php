@@ -10,6 +10,7 @@ final readonly class Tasks
 {
     public const array FrenchDescriptions = [
         'help' => 'Affiche les commandes du quotidien.',
+        'doctor' => "Diagnostique l'environnement local : sous-domaines, certificats, Docker, ingress et vhosts.",
         'start' => "Démarre l'ingress partagé puis les conteneurs, ou un service avec --service=.",
         'stop' => 'Arrête les conteneurs, ou un service avec --service=.',
         'restart' => 'Redémarre les conteneurs, ou un service avec --service=.',
