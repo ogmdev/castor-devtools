@@ -6,7 +6,7 @@ use Ogmdev\CastorDevtools\CurrentCheckout;
 use Ogmdev\CastorDevtools\CurrentProject;
 use Ogmdev\CastorDevtools\Project;
 
-afterEach(function (): void {
+pest()->afterEach(function (): void {
     CurrentProject::reset();
     CurrentCheckout::reset();
 
