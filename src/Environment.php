@@ -550,14 +550,16 @@ final readonly class Environment
     public function vhostFindingsFor(array $answersBySubdomain): array
     {
         $unreachable = array_keys(array_filter($answersBySubdomain, static fn (VhostAnswer $answer): bool => ! $answer->isReachable()));
+        $unrouted = array_keys(array_filter($answersBySubdomain, static fn (VhostAnswer $answer): bool => $answer->isUnroutedByTheIngress));
         $failing = array_keys(array_filter($answersBySubdomain, static fn (VhostAnswer $answer): bool => $answer->showsPhpFatalError));
 
-        if ($unreachable === [] && $failing === []) {
+        if ($unreachable === [] && $unrouted === [] && $failing === []) {
             return [Finding::ok('Stack vhosts', sprintf('all %d subdomains answer over https.', count($answersBySubdomain)))];
         }
 
         return [
             ...($unreachable === [] ? [] : [$this->unreachableVhostsFinding($unreachable, count($answersBySubdomain))]),
+            ...($unrouted === [] ? [] : [$this->unroutedVhostsFinding($unrouted, count($answersBySubdomain))]),
             ...($failing === [] ? [] : [$this->phpFatalErrorFinding($failing)]),
         ];
     }
@@ -743,6 +745,21 @@ final readonly class Environment
                 ? sprintf('Start the stack with "%s".', $this->project->task(TaskKey::Start))
                 : sprintf('Inspect the service with "%s", then "%s".', $this->project->task(TaskKey::Status), $this->project->task(TaskKey::Logs, '--service=...')),
             effort: $allDown ? 'one command, a few minutes on the first start' : 'a few minutes',
+            documentationUrl: $this->project->troubleshootingDocumentationUrl,
+        );
+    }
+
+    /**
+     * @param  list<string>  $unrouted
+     */
+    private function unroutedVhostsFinding(array $unrouted, int $subdomainCount): Finding
+    {
+        return new Finding(
+            subject: 'Stack vhosts',
+            severity: count($unrouted) === $subdomainCount ? FindingSeverity::Blocking : FindingSeverity::Warning,
+            detail: sprintf('the ingress answers 404 because no container serves: %s. The containers are stopped, or their healthcheck has not passed yet.', implode(', ', $unrouted)),
+            remedy: sprintf('Look at the containers with "%s", then start those that are stopped with "%s".', $this->project->task(TaskKey::Status), $this->project->task(TaskKey::Start)),
+            effort: 'one command, a few minutes on the first start',
             documentationUrl: $this->project->troubleshootingDocumentationUrl,
         );
     }

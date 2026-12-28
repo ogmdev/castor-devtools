@@ -10,16 +10,25 @@ final readonly class VhostAnswer
 
     private const string PhpFatalErrorPattern = '/^(?:<b>Fatal error<\/b>|(?:PHP )?Fatal error): /m';
 
+    private const string TraefikUnroutedPage = '404 page not found';
+
     private function __construct(
         public string $status,
         public bool $showsPhpFatalError,
+        public bool $isUnroutedByTheIngress,
     ) {}
 
     public static function fromCurl(string $output): self
     {
         $lines = explode("\n", trim($output));
+        $status = (string) array_pop($lines);
+        $page = implode("\n", $lines);
 
-        return new self((string) array_pop($lines), preg_match(self::PhpFatalErrorPattern, implode("\n", $lines)) === 1);
+        return new self(
+            $status,
+            preg_match(self::PhpFatalErrorPattern, $page) === 1,
+            $status === '404' && trim($page) === self::TraefikUnroutedPage,
+        );
     }
 
     public function isReachable(): bool
@@ -31,6 +40,7 @@ final readonly class VhostAnswer
     {
         return match (true) {
             ! $this->isReachable() => 'unreachable',
+            $this->isUnroutedByTheIngress => 'HTTP 404 of the ingress, no container is routed',
             $this->showsPhpFatalError => sprintf('HTTP %s, with a PHP fatal error in the page', $this->status),
             default => 'HTTP '.$this->status,
         };

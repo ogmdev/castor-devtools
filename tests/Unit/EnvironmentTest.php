@@ -70,6 +70,8 @@ test('a php fatal error behind a 200 is told from a page that answers', function
         'no body' => "\n302",
         'status alone' => '301',
         'no answer' => "\n000",
+        'no container behind the ingress' => "404 page not found\n\n404",
+        'a missing page of the application' => "<h1>404 page not found</h1>\n404",
     ]);
 
     expect($descriptions)->toBe([
@@ -79,7 +81,21 @@ test('a php fatal error behind a 200 is told from a page that answers', function
         'no body' => 'HTTP 302',
         'status alone' => 'HTTP 301',
         'no answer' => 'unreachable',
+        'no container behind the ingress' => 'HTTP 404 of the ingress, no container is routed',
+        'a missing page of the application' => 'HTTP 404',
     ]);
+});
+
+test('a stopped stack blocks even though the ingress answers for it, and a single stopped service is only to watch', function (): void {
+    $unrouted = VhostAnswer::fromCurl("404 page not found\n\n404");
+    [$stopped] = environment()->vhostFindingsFor(['app' => $unrouted, 'www' => $unrouted]);
+    [$partial] = environment()->vhostFindingsFor(['app' => VhostAnswer::fromCurl("ok\n200"), 'www' => $unrouted]);
+
+    expect($stopped->severity)->toBe(FindingSeverity::Blocking)
+        ->and($stopped->detail)->toContain('no container serves: app, www.')
+        ->and($stopped->remedy)->toContain('"castor docker:start"')
+        ->and($partial->severity)->toBe(FindingSeverity::Warning)
+        ->and($partial->detail)->toContain('no container serves: www.');
 });
 
 test('the doctor blocks on a vhost whose page is a php fatal error', function (): void {

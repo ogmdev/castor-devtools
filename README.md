@@ -332,7 +332,7 @@ function doctor(): int
 
 `Doctor::run()` walks through the checks, draws an elephant that leaves one footprint per check (coloured by its result) in an interactive terminal, then prints only what needs a gesture: the finding, the fix, the time it takes and the documentation. It changes nothing on the stack, and returns `1` when something blocks.
 
-The generic checks come first: local subdomains, TLS certificates and whether the system trusts the authority that signed them, Docker, the platform of the built images, the local ingress and the stack vhosts, where a page that is a PHP fatal error blocks even behind a 200. A project adds its own after them, or replaces them, in a `dev:doctor` task of its own, which replaces the [standard one](#standard-tasks):
+The generic checks come first: local subdomains, TLS certificates and whether the system trusts the authority that signed them, Docker, the platform of the built images, the local ingress and the stack vhosts, where a page that is a PHP fatal error blocks even behind a 200, and so does a stack none of whose subdomains has a container behind the ingress. A project adds its own after them, or replaces them, in a `dev:doctor` task of its own, which replaces the [standard one](#standard-tasks):
 
 ```php
 (new Doctor(steps: [
