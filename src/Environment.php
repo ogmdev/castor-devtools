@@ -23,6 +23,13 @@ final readonly class Environment
 
     private const int UpstreamProbeTimeout = 10;
 
+    private const array MkcertLinuxAnchorDirectories = [
+        '/etc/pki/ca-trust/source/anchors',
+        '/usr/local/share/ca-certificates',
+        '/etc/ca-certificates/trust-source/anchors',
+        '/usr/share/pki/trust/anchors',
+    ];
+
     private Project $project;
 
     private Ingress $ingress;
@@ -210,6 +217,27 @@ final readonly class Environment
     public function buildWindowsRootStoreQueryCommand(): array
     {
         return ['certutil.exe', '-user', '-store', 'Root'];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function buildSystemTrustCommand(string $pemPath): array
+    {
+        return ['security', 'verify-cert', '-l', '-L', '-p', 'ssl', '-c', $pemPath];
+    }
+
+    public function isCertificateSignedBy(string $certificatePem, string $authorityPem): ?bool
+    {
+        if (! function_exists('openssl_x509_verify')) {
+            return null;
+        }
+
+        return match (@openssl_x509_verify($certificatePem, $authorityPem)) {
+            1 => true,
+            0 => false,
+            default => null,
+        };
     }
 
     public function certificateAuthorityFingerprint(string $pemContents): ?string
@@ -436,6 +464,63 @@ final readonly class Environment
             effort: 'one command, a minute the first time',
             documentationUrl: $this->project->setupDocumentationUrl,
         )];
+    }
+
+    /**
+     * @return list<Finding>
+     */
+    public function certificateAuthorityFindings(): array
+    {
+        if (! $this->isTlsConfigured()) {
+            return [];
+        }
+
+        if (! Shell::hasBinary('mkcert')) {
+            return [$this->uncheckedCertificateAuthorityFinding()];
+        }
+
+        $pemPath = $this->certificateAuthorityPemPath();
+
+        if ($pemPath === null) {
+            return $this->certificateAuthorityFindingsFor(false, null);
+        }
+
+        return $this->certificateAuthorityFindingsFor(
+            true,
+            $this->isTrustedBySystem($pemPath),
+            Shell::isWsl() ? $this->isTrustedByWindows($pemPath) : null,
+            $this->isCertificateSignedBy((string) @file_get_contents($this->certificateFile()), (string) @file_get_contents($pemPath)),
+            $this->mkcertManagesSystemStore(),
+        );
+    }
+
+    /**
+     * @return list<Finding>
+     */
+    public function certificateAuthorityFindingsFor(
+        bool $authorityFound,
+        ?bool $trustedBySystem,
+        ?bool $trustedByWindows = null,
+        ?bool $certificateSignedByAuthority = null,
+        bool $mkcertManagesSystemStore = true,
+    ): array {
+        if (! $authorityFound) {
+            return [$this->missingCertificateAuthorityFinding()];
+        }
+
+        $warnings = [
+            ...($certificateSignedByAuthority === false ? [$this->certificateOfAnotherAuthorityFinding()] : []),
+            ...($trustedBySystem === false ? [$this->authorityUntrustedBySystemFinding($mkcertManagesSystemStore)] : []),
+            ...($trustedByWindows === false ? [$this->authorityUntrustedByWindowsFinding()] : []),
+        ];
+
+        if ($warnings !== []) {
+            return $warnings;
+        }
+
+        return $trustedBySystem === true
+            ? [Finding::ok('Certificate authority', 'the system trusts the mkcert authority.')]
+            : [];
     }
 
     /**
@@ -829,6 +914,130 @@ final readonly class Environment
         $pemPath = $caRoot.'/rootCA.pem';
 
         return is_file($pemPath) ? $pemPath : null;
+    }
+
+    private function uncheckedCertificateAuthorityFinding(): Finding
+    {
+        return new Finding(
+            subject: 'Certificate authority',
+            severity: FindingSeverity::Unknown,
+            detail: 'not checked: mkcert is not installed, so the authority that signs the certificates cannot be found.',
+            remedy: $this->mkcertInstallAdvice(Shell::isWsl(), PHP_OS_FAMILY, Shell::hasBinary('apt-get')),
+            documentationUrl: $this->project->setupDocumentationUrl,
+        );
+    }
+
+    private function certificateOfAnotherAuthorityFinding(): Finding
+    {
+        return new Finding(
+            subject: 'TLS certificates',
+            severity: FindingSeverity::Warning,
+            detail: 'signed by another authority than the current one of mkcert: browsers reject them, unless they still trust the previous one.',
+            remedy: sprintf('Issue them again with "%s".', $this->project->task(TaskKey::Tls)),
+            effort: 'one command, a few seconds',
+            documentationUrl: $this->project->setupDocumentationUrl,
+        );
+    }
+
+    private function missingCertificateAuthorityFinding(): Finding
+    {
+        return new Finding(
+            subject: 'Certificate authority',
+            severity: FindingSeverity::Warning,
+            detail: 'the certificates are in place but mkcert has no authority on this workstation: browsers reject them.',
+            remedy: sprintf('Run "mkcert -install", then "%s".', $this->project->task(TaskKey::Tls)),
+            effort: 'two commands, a minute',
+            documentationUrl: $this->project->setupDocumentationUrl,
+        );
+    }
+
+    private function authorityUntrustedBySystemFinding(bool $mkcertManagesSystemStore): Finding
+    {
+        return new Finding(
+            subject: 'Certificate authority',
+            severity: FindingSeverity::Warning,
+            detail: 'the system does not trust the mkcert authority: browsers and curl reject the certificates of the vhosts.',
+            remedy: $mkcertManagesSystemStore
+                ? 'Run "mkcert -install", then restart the browser.'
+                : 'mkcert cannot write to the system store of this Linux: add "$(mkcert -CAROOT)/rootCA.pem" to it the way the distribution documents.',
+            effort: $mkcertManagesSystemStore ? 'one command, it may ask for the session password' : 'a few minutes',
+            documentationUrl: $this->project->setupDocumentationUrl,
+        );
+    }
+
+    private function authorityUntrustedByWindowsFinding(): Finding
+    {
+        return new Finding(
+            subject: 'Certificate authority (Windows)',
+            severity: FindingSeverity::Warning,
+            detail: 'Windows does not trust the mkcert authority: a browser running on Windows rejects the certificates of the vhosts.',
+            remedy: $this->wslCertificateTrustAdvice(),
+            effort: 'one command, a Windows confirmation',
+            documentationUrl: $this->project->setupDocumentationUrl,
+        );
+    }
+
+    private function isTrustedBySystem(string $pemPath): ?bool
+    {
+        return match (PHP_OS_FAMILY) {
+            'Darwin' => exit_code($this->buildSystemTrustCommand($pemPath), context()->withQuiet()) === 0,
+            'Linux' => $this->isTrustedByOpenSsl($pemPath),
+            default => null,
+        };
+    }
+
+    private function mkcertManagesSystemStore(): bool
+    {
+        return PHP_OS_FAMILY !== 'Linux'
+            || array_any(self::MkcertLinuxAnchorDirectories, static fn (string $directory): bool => is_dir($directory));
+    }
+
+    private function isTrustedByOpenSsl(string $pemPath): ?bool
+    {
+        if (! function_exists('openssl_x509_checkpurpose')) {
+            return null;
+        }
+
+        $stores = $this->openSslTrustStores();
+        $pem = @file_get_contents($pemPath);
+
+        if ($stores === [] || $pem === false) {
+            return null;
+        }
+
+        $trusted = @openssl_x509_checkpurpose($pem, X509_PURPOSE_ANY, $stores);
+
+        return is_bool($trusted) ? $trusted : null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function openSslTrustStores(): array
+    {
+        $locations = openssl_get_cert_locations();
+
+        return array_values(array_filter([
+            $locations['default_cert_file'],
+            $locations['default_cert_dir'],
+            '/etc/ssl/certs/ca-certificates.crt',
+            '/etc/pki/tls/certs/ca-bundle.crt',
+            '/etc/ssl/cert.pem',
+            '/etc/ssl/certs',
+        ], file_exists(...)));
+    }
+
+    private function isTrustedByWindows(string $pemPath): ?bool
+    {
+        $fingerprint = $this->certificateAuthorityFingerprint((string) @file_get_contents($pemPath));
+
+        if ($fingerprint === null || ! Shell::hasBinary('certutil.exe')) {
+            return null;
+        }
+
+        $store = run($this->buildWindowsRootStoreQueryCommand(), context()->withAllowFailure()->withQuiet());
+
+        return $store->isSuccessful() ? $this->isWindowsCaTrusted($store->getOutput(), $fingerprint) : null;
     }
 
     /**
