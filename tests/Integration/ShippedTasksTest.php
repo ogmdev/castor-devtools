@@ -23,6 +23,17 @@ final readonly class CastorRun
         return array_values(array_filter($this->dockerCalls, static fn (string $call): bool => str_starts_with($call, 'compose run ')));
     }
 
+    /**
+     * @return list<string>
+     */
+    public function linesOutsideTheCastorLog(): array
+    {
+        return array_values(array_filter(
+            explode(PHP_EOL, $this->output),
+            static fn (string $line): bool => $line !== '' && preg_match('/^\d{2}:\d{2}:\d{2} [A-Z]+ +\[castor\] /', $line) !== 1,
+        ));
+    }
+
     public function saysWhateverTheLineWrap(string $sentence): bool
     {
         return str_contains(self::withoutWhitespace($this->output), self::withoutWhitespace($sentence));
@@ -144,7 +155,7 @@ test('the shell completes --service with the services of the compose project', f
         $run = castor('_complete', '--no-interaction', '-sbash', '-c2', '-a1', '-icastor', '-i'.$task, '-i--service=');
 
         expect($run->exitCode)->toBe(0)
-            ->and($run->output)->toBe("php\nworker\n")
+            ->and($run->linesOutsideTheCastorLog())->toBe(['php', 'worker'])
             ->and($run->dockerCalls)->toBe(['compose --profile * config --services']);
     }
 });
