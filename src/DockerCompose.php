@@ -276,6 +276,41 @@ final readonly class DockerCompose
         run($this->buildProfiledRunCommand($profile, $service, $command, $user));
     }
 
+    /**
+     * @return list<string>
+     */
+    public static function completeServiceNames(): array
+    {
+        return (new self)->serviceNames();
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function serviceNames(): array
+    {
+        return $this->parseServiceNames(capture($this->buildServiceNamesCommand(), context: context()->withQuiet(), onFailure: ''));
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function buildServiceNamesCommand(): array
+    {
+        return $this->buildProfiledComposeCommand('*', ['config', '--services']);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function parseServiceNames(string $output): array
+    {
+        $names = array_values(array_filter(array_map(trim(...), explode("\n", $output))));
+        sort($names);
+
+        return $names;
+    }
+
     public function showContainerStatus(): void
     {
         run($this->buildComposeCommand(['ps']));

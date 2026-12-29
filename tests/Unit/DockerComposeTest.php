@@ -27,6 +27,12 @@ test('start, stop and restart target one service or the whole stack', function (
         ->and(compose()->buildStartContainersCommand(null, ['nginx']))->toBe(['docker', 'compose', 'up', '-d', '--force-recreate', 'nginx']);
 });
 
+test('the service names offered to the shell are sorted and free of blank lines', function (): void {
+    expect(compose()->buildServiceNamesCommand())->toBe(['docker', 'compose', '--profile', '*', 'config', '--services'])
+        ->and(compose()->parseServiceNames("worker\nphp\n\n"))->toBe(['php', 'worker'])
+        ->and(compose()->parseServiceNames(''))->toBe([]);
+});
+
 test('rebuild pulls base images and optionally skips the cache', function (): void {
     expect(compose()->buildRebuildImagesCommand())->toBe(['docker', 'compose', 'build', '--pull'])
         ->and(compose()->buildRebuildImagesCommand(noCache: true))->toBe(['docker', 'compose', 'build', '--pull', '--no-cache'])

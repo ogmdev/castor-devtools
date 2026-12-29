@@ -171,6 +171,8 @@ tasks: new Tasks(
 
 The standard files are remote imports: `castor --no-remote` leaves them out with the rest of the package.
 
+The `--service=` option of `docker:start`, `docker:stop`, `docker:restart` and `docker:logs` completes in the shell with the services of the Compose project, those behind a profile included.
+
 ## Quality tools
 
 `PhpStan::run()`, `Pint::run()` and `Rector::run()` return the exit code of the tool: return it from the task, so Castor exits with it.

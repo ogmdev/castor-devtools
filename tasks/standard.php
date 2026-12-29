@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ogmdev\CastorDevtools\Task;
 
 use Castor\Attribute\AsListener;
+use Castor\Attribute\AsOption;
 use Castor\Attribute\AsTask;
 use Castor\Event\FunctionsResolvedEvent;
 use Ogmdev\CastorDevtools\DeveloperGuide;
@@ -33,7 +34,7 @@ function doctor(): int
 }
 
 #[AsTask(description: 'Starts the shared ingress, then the containers, or one service with --service=.')]
-function start(?string $service = null): void
+function start(#[AsOption(description: 'The service to act on, all of them when omitted.', autocomplete: DockerCompose::class.'::completeServiceNames')] ?string $service = null): void
 {
     (new Ingress)->ensureRunning();
     (new DockerCompose)->startContainers($service);
@@ -41,13 +42,13 @@ function start(?string $service = null): void
 }
 
 #[AsTask(description: 'Stops the containers, or one service with --service=.')]
-function stop(?string $service = null): void
+function stop(#[AsOption(description: 'The service to act on, all of them when omitted.', autocomplete: DockerCompose::class.'::completeServiceNames')] ?string $service = null): void
 {
     (new DockerCompose)->stopContainers($service);
 }
 
 #[AsTask(description: 'Restarts the containers, or one service with --service=.')]
-function restart(?string $service = null): void
+function restart(#[AsOption(description: 'The service to act on, all of them when omitted.', autocomplete: DockerCompose::class.'::completeServiceNames')] ?string $service = null): void
 {
     (new DockerCompose)->restartContainers($service);
 }
@@ -59,7 +60,7 @@ function status(): void
 }
 
 #[AsTask(description: 'Shows the logs; --service= and --follow for debugging.')]
-function logs(?string $service = null, int $tail = 100, bool $follow = false): void
+function logs(#[AsOption(description: 'The service to act on, all of them when omitted.', autocomplete: DockerCompose::class.'::completeServiceNames')] ?string $service = null, int $tail = 100, bool $follow = false): void
 {
     (new DockerCompose)->streamLogs($service, $tail, $follow);
 }

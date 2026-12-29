@@ -4,5 +4,6 @@ printf '%s\n' "$*" >> "$FAKE_DOCKER_CALLS"
 
 case "$*" in
     'info '*) echo 27.0.0 ;;
+    *'config --services') printf 'worker\nphp\n' ;;
     *' ps --services --status running '*) for service; do :; done; echo "$service" ;;
 esac

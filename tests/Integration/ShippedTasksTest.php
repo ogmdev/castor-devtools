@@ -137,6 +137,18 @@ test('castor lists every imported task under the name Tasks gives it, and the pr
         ->and($status->dockerCalls)->toBe([]);
 });
 
+test('the shell completes --service with the services of the compose project', function (): void {
+    castor('list', '--raw');
+
+    foreach (['docker:start', 'docker:stop', 'docker:restart', 'docker:logs'] as $task) {
+        $run = castor('_complete', '--no-interaction', '-sbash', '-c2', '-a1', '-icastor', '-i'.$task, '-i--service=');
+
+        expect($run->exitCode)->toBe(0)
+            ->and($run->output)->toBe("php\nworker\n")
+            ->and($run->dockerCalls)->toBe(['compose --profile * config --services']);
+    }
+});
+
 test('test:run hands the test runner what follows the task name', function (): void {
     expect(castor('test:run', '--filter=InvoiceTest')->dockerCalls)->toContain('compose exec -T php php bin/phpunit --filter=InvoiceTest');
 });
