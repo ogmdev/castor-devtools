@@ -15,7 +15,7 @@ final class CurrentCheckout
 
     public static function get(): Checkout
     {
-        return self::$checkout ??= Checkout::main((string) getcwd());
+        return self::$checkout ??= Checkout::fromGit((string) getcwd());
     }
 
     public static function reset(): void

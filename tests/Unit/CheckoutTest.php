@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Ogmdev\CastorDevtools\Checkout;
 use Ogmdev\CastorDevtools\CurrentCheckout;
 use Ogmdev\CastorDevtools\DockerCompose;
+use Symfony\Component\Process\Process;
 
 test('the main checkout adds nothing to the compose commands', function (): void {
     $checkout = Checkout::fromGitPaths('/home/dev/acme/.git', '/home/dev/acme/.git', '/home/dev/acme');
@@ -64,8 +65,35 @@ test('the git paths command resolves absolute paths for the checkout coordinates
     ]);
 });
 
-test('the current checkout falls back to the working directory', function (): void {
-    expect(CurrentCheckout::get()->mainDirectory)->toBe((string) getcwd());
+test('the current checkout is read from git in the working directory, so a worktree is not taken for the main checkout, inside it or outside', function (): void {
+    $main = (string) realpath(temporaryDirectory('checkout-main'));
+    $outsideARepository = (string) realpath(temporaryDirectory('checkout-plain'));
+    $git = static fn (string ...$arguments): Process => (new Process(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...$arguments], $main))->mustRun();
+    $git('init', '--quiet');
+    $git('commit', '--quiet', '--allow-empty', '--message', 'init');
+    $git('worktree', 'add', '--quiet', 'worktrees/feature');
+    $git('worktree', 'add', '--quiet', $outsideARepository.'/sibling');
+    $workingDirectoryBefore = (string) getcwd();
+
+    try {
+        chdir($main.'/worktrees/feature');
+        $fromTheWorktree = CurrentCheckout::get();
+        CurrentCheckout::reset();
+        chdir($outsideARepository);
+        $withoutGit = CurrentCheckout::get();
+        CurrentCheckout::reset();
+        chdir($outsideARepository.'/sibling');
+
+        expect(CurrentCheckout::get(...))->toThrow(RuntimeException::class, Checkout::outsideMainCheckoutMessage($outsideARepository.'/sibling', $main));
+    } finally {
+        chdir($workingDirectoryBefore);
+    }
+
+    expect($fromTheWorktree->isWorktree())->toBeTrue()
+        ->and($fromTheWorktree->mainDirectory)->toBe($main)
+        ->and($fromTheWorktree->workingDirectory())->toBe($main.'/worktrees/feature')
+        ->and($withoutGit->isWorktree())->toBeFalse()
+        ->and($withoutGit->mainDirectory)->toBe($outsideARepository);
 });
 
 test('compose commands built from a worktree target the main project and the worktree directory', function (): void {
