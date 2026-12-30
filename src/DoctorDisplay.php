@@ -82,7 +82,7 @@ final readonly class DoctorDisplay
 
     public function badge(FindingSeverity $severity): string
     {
-        return sprintf('<fg=%s>%s</>', $severity->color(), $this->pad($severity->badge(), self::BadgeWidth));
+        return sprintf('<fg=%s>%s</>', $severity->color(), mb_str_pad($severity->badge(), self::BadgeWidth));
     }
 
     public function groupHeading(FindingSeverity $severity, int $count): string
@@ -146,7 +146,7 @@ final readonly class DoctorDisplay
 
         foreach ($this->wrap($value, $this->width() - mb_strlen($continuation)) as $offset => $chunk) {
             $lines[] = $offset === 0
-                ? $indent.$this->pad($key, self::KeyWidth).OutputFormatter::escape($chunk)
+                ? $indent.mb_str_pad($key, self::KeyWidth).OutputFormatter::escape($chunk)
                 : $continuation.OutputFormatter::escape($chunk);
         }
 
@@ -202,11 +202,11 @@ final readonly class DoctorDisplay
      */
     public function quoted(array $lines, string $caption): array
     {
-        $opening = sprintf('%s%s[ %s ]', self::Indent, str_repeat(self::QuoteRule, 3), OutputFormatter::escape($caption));
+        $opening = sprintf('%s%s[ %s ]', self::Indent, str_repeat(self::QuoteRule, 3), $caption);
         $width = $this->width();
 
         return [
-            $opening.str_repeat(self::QuoteRule, max(3, $width - mb_strlen(strip_tags($opening)))),
+            OutputFormatter::escape($opening).str_repeat(self::QuoteRule, max(3, $width - mb_strlen($opening))),
             '',
             ...array_map(static fn (string $line): string => self::QuoteIndent.OutputFormatter::escape($line), $lines),
             '',
@@ -217,10 +217,5 @@ final readonly class DoctorDisplay
     public function indented(string $text): string
     {
         return self::Indent.OutputFormatter::escape($text);
-    }
-
-    private function pad(string $text, int $width): string
-    {
-        return $text.str_repeat(' ', max(0, $width - mb_strlen($text)));
     }
 }

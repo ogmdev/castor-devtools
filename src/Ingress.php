@@ -45,6 +45,8 @@ final readonly class Ingress
 
     public const string LanEntryPoint = 'lan';
 
+    public const int DynamicFileBlockLevels = 6;
+
     public const string DashboardUrl = 'http://ingress.localhost:8000/dashboard/';
 
     public const string Loopback = '127.0.0.1';

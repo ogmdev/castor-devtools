@@ -7,6 +7,7 @@ use Ogmdev\CastorDevtools\Environment;
 use Ogmdev\CastorDevtools\FindingSeverity;
 use Ogmdev\CastorDevtools\Ingress;
 use Ogmdev\CastorDevtools\VhostAnswer;
+use Symfony\Component\Yaml\Yaml;
 
 /**
  * @param  array<string, mixed>  $overrides
@@ -117,27 +118,32 @@ test('certificates and dynamic files are named after the project domain', functi
         ->and($environment->keyFile())->toBe('/data/certs/acme.localhost.key.pem')
         ->and($environment->tlsDynamicFile())->toBe('/data/dynamic/acme.localhost-tls.yaml')
         ->and($environment->redirectFile())->toBe('/data/dynamic/acme.localhost-redirect.yaml')
-        ->and($environment->buildTlsDynamicConfig())->toBe(
-            "tls:\n  certificates:\n    - certFile: /etc/traefik/certs/acme.localhost.pem\n      keyFile: /etc/traefik/certs/acme.localhost.key.pem\n",
-        );
+        ->and(Yaml::parse($environment->buildTlsDynamicConfig()))->toBe(['tls' => ['certificates' => [[
+            'certFile' => '/etc/traefik/certs/acme.localhost.pem',
+            'keyFile' => '/etc/traefik/certs/acme.localhost.key.pem',
+        ]]]]);
 });
 
 test('each project redirects only its own domain, so two projects never collide on the shared ingress', function (): void {
-    $acme = environment()->buildHttpsRedirectConfig();
+    $acme = Yaml::parse(environment()->buildHttpsRedirectConfig());
     $other = environment(['domain' => 'other.localhost'])->buildHttpsRedirectConfig();
 
-    expect($acme)->toContain('https-redirect-acme-localhost:')
-        ->and($acme)->toContain('rule: HostRegexp(`^(?:[^.]+\.)?acme\.localhost$`)')
-        ->and($acme)->toContain('entryPoints: [web]')
-        ->and($acme)->toContain('service: noop@internal')
-        ->and($acme)->toContain('port: "8443"')
-        ->and($acme)->toContain('permanent: true')
+    expect($acme)->toBe(['http' => [
+        'routers' => ['https-redirect-acme-localhost' => [
+            'rule' => 'HostRegexp(`^(?:[^.]+\.)?acme\.localhost$`)',
+            'entryPoints' => ['web'],
+            'priority' => 1000,
+            'middlewares' => ['https-redirect-acme-localhost'],
+            'service' => 'noop@internal',
+        ]],
+        'middlewares' => ['https-redirect-acme-localhost' => ['redirectScheme' => ['scheme' => 'https', 'port' => '8443', 'permanent' => true]]],
+    ]])
         ->and($other)->toContain('https-redirect-other-localhost:')
         ->and($other)->not()->toContain('acme');
 });
 
 test('the redirect host pattern matches the domain and the one level of subdomains the certificate covers', function (): void {
-    preg_match('/HostRegexp\(`(.+)`\)/', environment()->buildHttpsRedirectConfig(), $rule);
+    preg_match('/HostRegexp\(`(.+)`\)/', Yaml::parse(environment()->buildHttpsRedirectConfig())['http']['routers']['https-redirect-acme-localhost']['rule'], $rule);
     $pattern = '/'.($rule[1] ?? 'no rule').'/';
 
     expect(preg_match($pattern, 'app.acme.localhost'))->toBe(1)

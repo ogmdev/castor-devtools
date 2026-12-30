@@ -13,6 +13,7 @@ use function Castor\fs;
 use function Castor\io;
 use function Castor\parallel;
 use function Castor\run;
+use function Castor\yaml_dump;
 
 /**
  * @phpstan-import-type RunningContainer from IngressRouting
@@ -271,30 +272,30 @@ final readonly class Environment
 
     public function buildTlsDynamicConfig(): string
     {
-        return "tls:\n"
-            ."  certificates:\n"
-            .'    - certFile: '.$this->ingress->certificatePathInContainer($this->certificateFile())."\n"
-            .'      keyFile: '.$this->ingress->certificatePathInContainer($this->keyFile())."\n";
+        return yaml_dump(['tls' => ['certificates' => [[
+            'certFile' => $this->ingress->certificatePathInContainer($this->certificateFile()),
+            'keyFile' => $this->ingress->certificatePathInContainer($this->keyFile()),
+        ]]]], Ingress::DynamicFileBlockLevels);
     }
 
     public function buildHttpsRedirectConfig(): string
     {
         $name = 'https-redirect-'.$this->project->domainSlug();
 
-        return "http:\n"
-            ."  routers:\n"
-            ."    {$name}:\n"
-            .'      rule: HostRegexp(`^(?:[^.]+\.)?'.preg_quote($this->project->domain, '/')."$`)\n"
-            ."      entryPoints: [web]\n"
-            ."      priority: 1000\n"
-            ."      middlewares: [{$name}]\n"
-            ."      service: noop@internal\n"
-            ."  middlewares:\n"
-            ."    {$name}:\n"
-            ."      redirectScheme:\n"
-            ."        scheme: https\n"
-            .'        port: "'.Ingress::HttpsPort."\"\n"
-            ."        permanent: true\n";
+        return yaml_dump(['http' => [
+            'routers' => [$name => [
+                'rule' => 'HostRegexp(`^(?:[^.]+\.)?'.preg_quote($this->project->domain, '/').'$`)',
+                'entryPoints' => ['web'],
+                'priority' => 1000,
+                'middlewares' => [$name],
+                'service' => 'noop@internal',
+            ]],
+            'middlewares' => [$name => ['redirectScheme' => [
+                'scheme' => 'https',
+                'port' => (string) Ingress::HttpsPort,
+                'permanent' => true,
+            ]]],
+        ]], Ingress::DynamicFileBlockLevels);
     }
 
     public function isTlsConfigured(): bool

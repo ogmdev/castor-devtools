@@ -4,14 +4,12 @@ declare(strict_types=1);
 
 namespace Ogmdev\CastorDevtools;
 
-use FilesystemIterator;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
 use RuntimeException;
-use SplFileInfo;
 use Symfony\Component\Console\Formatter\OutputFormatter;
+use Symfony\Component\Finder\SplFileInfo;
 use Throwable;
 
+use function Castor\finder;
 use function Castor\io;
 
 final readonly class AssetMapper
@@ -101,14 +99,10 @@ final readonly class AssetMapper
             return [];
         }
 
-        $files = [];
-
-        /** @var SplFileInfo $file */
-        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS)) as $file) {
-            if ($file->isFile()) {
-                $files[] = $this->compiledAssetsDirectory.substr($file->getPathname(), strlen($directory));
-            }
-        }
+        $files = array_map(
+            fn (SplFileInfo $file): string => $this->compiledAssetsDirectory.'/'.$file->getRelativePathname(),
+            iterator_to_array(finder()->files()->in($directory)->ignoreDotFiles(false)->ignoreVCS(false), false),
+        );
 
         sort($files);
 

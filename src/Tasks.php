@@ -79,30 +79,7 @@ final readonly class Tasks
 
     public function name(TaskKey $key): string
     {
-        return match ($key) {
-            TaskKey::Start => $this->start,
-            TaskKey::Status => $this->status,
-            TaskKey::Logs => $this->logs,
-            TaskKey::Tls => $this->tls,
-            TaskKey::Hosts => $this->hosts,
-            TaskKey::AssetsDev => $this->assetsDev,
-            TaskKey::Doctor => $this->doctor,
-            TaskKey::Help => $this->help,
-            TaskKey::Stop => $this->stop,
-            TaskKey::Restart => $this->restart,
-            TaskKey::RebuildContainers => $this->rebuildContainers,
-            TaskKey::Urls => $this->urls,
-            TaskKey::QualityCheck => $this->qualityCheck,
-            TaskKey::QualityFix => $this->qualityFix,
-            TaskKey::PhpStan => $this->phpstan,
-            TaskKey::Rector => $this->rector,
-            TaskKey::Console => $this->console,
-            TaskKey::CacheClear => $this->cacheClear,
-            TaskKey::Shell => $this->shell,
-            TaskKey::Test => $this->test,
-            TaskKey::Composer => $this->composer,
-            TaskKey::WorktreeInit => $this->worktreeInit,
-        };
+        return $this->{$key->value};
     }
 
     public function serviceOptionDescription(): string

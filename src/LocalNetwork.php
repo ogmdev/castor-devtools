@@ -11,6 +11,7 @@ use function Castor\context;
 use function Castor\fs;
 use function Castor\io;
 use function Castor\run;
+use function Castor\yaml_dump;
 
 /**
  * Serves the project over https to the other devices of the local network (a phone, a tablet, another machine),
@@ -349,24 +350,22 @@ final readonly class LocalNetwork
         $router = $this->project->domainSlug().self::LanSuffix;
         $rule = implode(' || ', array_map(static fn (string $name): string => 'Host(`'.$name.'`)', $names));
         $reference = str_contains($service, '@') ? $service : $service.'@docker';
-        $certFile = $this->ingress->certificatePathInContainer($this->certificateFile());
-        $keyFile = $this->ingress->certificatePathInContainer($this->keyFile());
+        $certificate = [
+            'certFile' => $this->ingress->certificatePathInContainer($this->certificateFile()),
+            'keyFile' => $this->ingress->certificatePathInContainer($this->keyFile()),
+        ];
 
-        return "http:\n"
-            ."  routers:\n"
-            ."    {$router}:\n"
-            ."      rule: {$rule}\n"
-            .'      entryPoints: ['.Ingress::LanEntryPoint."]\n"
-            ."      service: {$reference}\n"
-            ."tls:\n"
-            ."  certificates:\n"
-            ."    - certFile: {$certFile}\n"
-            ."      keyFile: {$keyFile}\n"
-            .($defaultCertificate ? "  stores:\n"
-                ."    default:\n"
-                ."      defaultCertificate:\n"
-                ."        certFile: {$certFile}\n"
-                ."        keyFile: {$keyFile}\n" : '');
+        return yaml_dump([
+            'http' => ['routers' => [$router => [
+                'rule' => $rule,
+                'entryPoints' => [Ingress::LanEntryPoint],
+                'service' => $reference,
+            ]]],
+            'tls' => [
+                'certificates' => [$certificate],
+                ...($defaultCertificate ? ['stores' => ['default' => ['defaultCertificate' => $certificate]]] : []),
+            ],
+        ], Ingress::DynamicFileBlockLevels);
     }
 
     public function startTraefik(): void

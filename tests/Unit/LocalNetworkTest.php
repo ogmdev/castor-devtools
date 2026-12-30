@@ -141,6 +141,7 @@ test('the traefik route forwards the workstation names to the project service on
             'keyFile' => '/etc/traefik/certs/acme.localhost-lan.key.pem',
         ]]])
         ->and($elsewhere['http']['routers']['acme-localhost-lan']['service'])->toBe('acme-app@file')
+        ->and(Yaml::parse(localNetwork()->buildTraefikConfig('acme: {app: true} #', ['dev-mac.local']))['http']['routers']['acme-localhost-lan']['service'])->toBe('acme: {app: true} #@docker')
         ->and(Yaml::parse(localNetwork()->buildTraefikConfig('acme-app', ['dev-mac.local'], false))['tls'])->not->toHaveKey('stores');
 });
 

@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Ogmdev\CastorDevtools;
 
+use Symfony\Component\Console\Cursor;
+
 use function Castor\context;
 use function Castor\exit_code;
 use function Castor\io;
+use function Castor\output;
 
 final readonly class Doctor
 {
@@ -219,7 +222,7 @@ final readonly class Doctor
             return;
         }
 
-        io()->write(sprintf("\033[%dA\033[0J", $scene->height()));
+        (new Cursor(output()))->moveUp($scene->height())->clearOutput();
         io()->writeln($scene->frame(array_values($walked), $total, $label));
     }
 
