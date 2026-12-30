@@ -27,18 +27,19 @@ final readonly class Checkout
 
     public static function fromGitPaths(string $commonDirectory, string $gitDirectory, string $topLevel, string $projectPrefix = ''): self
     {
-        $mainDirectory = self::projectDirectoryIn(dirname(rtrim($commonDirectory, '/')), $projectPrefix);
+        $commonDirectory = rtrim($commonDirectory, '/');
+        $gitDirectory = rtrim($gitDirectory, '/');
         $projectDirectory = self::projectDirectoryIn(rtrim($topLevel, '/'), $projectPrefix);
 
-        if ($projectDirectory === $mainDirectory) {
-            return self::main($mainDirectory);
+        if ($gitDirectory === $commonDirectory) {
+            return self::main($projectDirectory);
         }
+
+        $mainDirectory = self::projectDirectoryIn(dirname($commonDirectory), $projectPrefix);
 
         if (! str_starts_with($projectDirectory, $mainDirectory.'/')) {
             throw new RuntimeException(self::outsideMainCheckoutMessage($projectDirectory, $mainDirectory));
         }
-
-        $gitDirectory = rtrim($gitDirectory, '/');
 
         return new self(
             $mainDirectory,
@@ -49,16 +50,19 @@ final readonly class Checkout
 
     public static function fromGit(string $directory): self
     {
-        $lines = [];
-        $exitCode = 1;
+        $paths = self::linesPrintedBy(self::buildGitPathsCommand($directory));
 
-        exec(implode(' ', array_map(escapeshellarg(...), self::buildGitPathsCommand($directory))).' 2>/dev/null', $lines, $exitCode);
-
-        if ($exitCode !== 0 || count($lines) !== 4) {
+        if (count($paths) !== 4) {
             return self::main($directory);
         }
 
-        return self::fromGitPaths($lines[0], $lines[1], $lines[2], $lines[3]);
+        [$commonDirectory, $gitDirectory, $topLevel, $projectPrefix] = $paths;
+
+        if ($gitDirectory !== $commonDirectory && self::linesPrintedBy(self::buildIsBareRepositoryCommand($commonDirectory)) === ['true']) {
+            return self::main(self::projectDirectoryIn($topLevel, $projectPrefix));
+        }
+
+        return self::fromGitPaths($commonDirectory, $gitDirectory, $topLevel, $projectPrefix);
     }
 
     /**
@@ -200,6 +204,28 @@ final readonly class Checkout
         $projectPrefix = trim($projectPrefix, '/');
 
         return $projectPrefix === '' ? $checkoutRoot : $checkoutRoot.'/'.$projectPrefix;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function buildIsBareRepositoryCommand(string $gitDirectory): array
+    {
+        return ['git', '--git-dir', $gitDirectory, 'rev-parse', '--is-bare-repository'];
+    }
+
+    /**
+     * @param  list<string>  $command
+     * @return list<string>
+     */
+    private static function linesPrintedBy(array $command): array
+    {
+        $lines = [];
+        $exitCode = 1;
+
+        exec(implode(' ', array_map(escapeshellarg(...), $command)).' 2>/dev/null', $lines, $exitCode);
+
+        return $exitCode === 0 ? $lines : [];
     }
 
     /**

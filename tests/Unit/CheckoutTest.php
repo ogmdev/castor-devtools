@@ -7,15 +7,18 @@ use Ogmdev\CastorDevtools\CurrentCheckout;
 use Ogmdev\CastorDevtools\DockerCompose;
 use Symfony\Component\Process\Process;
 
-test('the main checkout adds nothing to the compose commands', function (): void {
+test('the main checkout adds nothing to the compose commands, wherever git keeps its directory', function (): void {
     $checkout = Checkout::fromGitPaths('/home/dev/acme/.git', '/home/dev/acme/.git', '/home/dev/acme');
+    $submodule = Checkout::fromGitPaths('/home/dev/super/.git/modules/acme', '/home/dev/super/.git/modules/acme', '/home/dev/super/acme');
 
     expect($checkout->isWorktree())->toBeFalse()
         ->and($checkout->mainDirectory)->toBe('/home/dev/acme')
         ->and($checkout->workingDirectory())->toBe('/home/dev/acme')
         ->and($checkout->containerWorkingDirectory())->toBe('/var/www/html')
         ->and($checkout->composeOptions())->toBe([])
-        ->and($checkout->containerOptions())->toBe([]);
+        ->and($checkout->containerOptions())->toBe([])
+        ->and($submodule->isWorktree())->toBeFalse()
+        ->and($submodule->mainDirectory)->toBe('/home/dev/super/acme');
 });
 
 test('a worktree under the main checkout drives the main stack from its own directory', function (): void {
@@ -65,7 +68,7 @@ test('the git paths command resolves absolute paths for the checkout coordinates
     ]);
 });
 
-test('the current checkout is read from git in the working directory, so a worktree is not taken for the main checkout, inside it or outside', function (): void {
+test('the current checkout is read from git in the working directory, so a worktree is not taken for the main checkout, inside it or outside, unless its repository is bare', function (): void {
     $main = (string) realpath(temporaryDirectory('checkout-main'));
     $outsideARepository = (string) realpath(temporaryDirectory('checkout-plain'));
     $git = static fn (string ...$arguments): Process => (new Process(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...$arguments], $main))->mustRun();
@@ -73,6 +76,8 @@ test('the current checkout is read from git in the working directory, so a workt
     $git('commit', '--quiet', '--allow-empty', '--message', 'init');
     $git('worktree', 'add', '--quiet', 'worktrees/feature');
     $git('worktree', 'add', '--quiet', $outsideARepository.'/sibling');
+    $git('clone', '--quiet', '--bare', $main, $outsideARepository.'/bare/.bare');
+    $git('-C', $outsideARepository.'/bare/.bare', 'worktree', 'add', '--quiet', '../feature');
     $workingDirectoryBefore = (string) getcwd();
 
     try {
@@ -81,6 +86,9 @@ test('the current checkout is read from git in the working directory, so a workt
         CurrentCheckout::reset();
         chdir($outsideARepository);
         $withoutGit = CurrentCheckout::get();
+        CurrentCheckout::reset();
+        chdir($outsideARepository.'/bare/feature');
+        $ofABareRepository = CurrentCheckout::get();
         CurrentCheckout::reset();
         chdir($outsideARepository.'/sibling');
 
@@ -93,7 +101,9 @@ test('the current checkout is read from git in the working directory, so a workt
         ->and($fromTheWorktree->mainDirectory)->toBe($main)
         ->and($fromTheWorktree->workingDirectory())->toBe($main.'/worktrees/feature')
         ->and($withoutGit->isWorktree())->toBeFalse()
-        ->and($withoutGit->mainDirectory)->toBe($outsideARepository);
+        ->and($withoutGit->mainDirectory)->toBe($outsideARepository)
+        ->and($ofABareRepository->isWorktree())->toBeFalse()
+        ->and($ofABareRepository->mainDirectory)->toBe($outsideARepository.'/bare/feature');
 });
 
 test('compose commands built from a worktree target the main project and the worktree directory', function (): void {

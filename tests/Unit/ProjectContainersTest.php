@@ -70,19 +70,20 @@ test('the events are read up to the time docker gives, so a clock behind the wor
         ]);
 });
 
-test('a consumer that fails in a loop blocks, even between two crashes, and one that recycles itself or recovered does not', function (): void {
+test('a consumer that fails in a loop blocks, even between two crashes, and one that recycles itself, recovered or was restarted after its crashes does not', function (): void {
     $running = static fn (string $service, int $startedAt): ProjectContainer => projectContainer($service, ['restartCount' => 3, 'startedAt' => 1_800_000_000.0 + $startedAt]);
     $events = dockerEvents([
         [-200, 'id-recycles die 0'],
         [0, 'id-crashes-slowly die 1'], [1, 'id-recycles die 0'],
         [180, 'id-crashes-slowly die 255'], [181, 'id-recycles die 143'],
         [200, 'id-recovered die 1'], [201, 'id-recovered die 1'], [203, 'id-recovered die 1'],
+        [300, 'id-restarted-by-hand die 1'], [340, 'id-restarted-by-hand die 1'], [390, 'id-restarted-by-hand die 143'],
         [395, 'id-just-restarted die 1'], [396, 'id-just-restarted die 1'],
     ], readAt: 400);
     $findings = projectContainers()->findingsFor([
         projectContainer('crashes', ['state' => 'restarting', 'exitCode' => 3]),
         projectContainer('recycles-now', ['state' => 'restarting', 'restartCount' => 8]),
-        ...projectContainers()->withEvents([$running('crashes-slowly', 181), $running('recycles', 182), $running('recovered', 204), $running('just-restarted', 397)], $events),
+        ...projectContainers()->withEvents([$running('crashes-slowly', 181), $running('recycles', 182), $running('recovered', 204), $running('restarted-by-hand', 391), $running('just-restarted', 397)], $events),
     ]);
 
     expect(findingDetails($findings))->toBe(['crashes keeps restarting.', 'crashes-slowly keeps restarting.', 'just-restarted keeps restarting.'])
@@ -90,10 +91,10 @@ test('a consumer that fails in a loop blocks, even between two crashes, and one 
         ->and($findings[0]->remedy)->toContain('"castor docker:logs --service=crashes"');
 });
 
-test('a restart loop slower than the events docker still holds is told not checked, instead of running', function (): void {
+test('a restart loop slower than the events docker still holds is told not checked, instead of running, unless they hold a graceful last exit', function (): void {
     $restarted = static fn (string $service, int $startedAt): ProjectContainer => projectContainer($service, ['restartCount' => 3, 'startedAt' => 1_800_000_000.0 + $startedAt]);
-    $containers = [$restarted('crashes-slowly', 181), $restarted('just-restarted', 397), $restarted('settled', -300), projectContainer('never-restarted')];
-    $heldForFourMinutes = dockerEvents([[160, 'id-never-restarted exec_die: curl localhost 0'], [180, 'id-crashes-slowly die 255'], [395, 'id-just-restarted die 1'], [396, 'id-just-restarted die 1']], readAt: 400);
+    $containers = [$restarted('crashes-slowly', 181), $restarted('just-restarted', 397), $restarted('recycles', 282), $restarted('settled', -300), projectContainer('never-restarted')];
+    $heldForFourMinutes = dockerEvents([[160, 'id-never-restarted exec_die: curl localhost 0'], [180, 'id-crashes-slowly die 255'], [281, 'id-recycles die 0'], [395, 'id-just-restarted die 1'], [396, 'id-just-restarted die 1']], readAt: 400);
     $findings = projectContainers()->findingsFor(projectContainers()->withEvents($containers, $heldForFourMinutes));
 
     expect(findingDetails($findings))->toBe([
@@ -104,6 +105,7 @@ test('a restart loop slower than the events docker still holds is told not check
         ->and(findingDetails(projectContainers()->findingsFor(projectContainers()->withEvents($containers, dockerEvents([], readAt: 400)))))->toBe([
             'crashes-slowly restarted several times and runs now: a slow restart loop is not checked. Docker no longer holds the events of the last 10 minutes, where a loop shows.',
             'just-restarted restarted several times and runs now: a slow restart loop is not checked. Docker no longer holds the events of the last 10 minutes, where a loop shows.',
+            'recycles restarted several times and runs now: a slow restart loop is not checked. Docker no longer holds the events of the last 10 minutes, where a loop shows.',
         ]);
 });
 

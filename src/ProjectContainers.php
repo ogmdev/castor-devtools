@@ -325,6 +325,10 @@ final readonly class ProjectContainers
 
     private function keepsFailing(ProjectContainer $container, DockerEvents $events): bool
     {
+        if ($this->lastExitDockerHoldsWasGraceful($container, $events)) {
+            return false;
+        }
+
         $failureTimes = array_column(array_filter(
             $events->exitsOf($container->id),
             static fn (array $exit): bool => $exit['time'] >= $events->readAt - self::RecentExitsWindowInSeconds && ! in_array($exit['exitCode'], self::ExitCodesOfAGracefulStop, true),
@@ -345,7 +349,15 @@ final readonly class ProjectContainers
 
         return $this->restartedRepeatedly($container)
             && $container->startedAt > $startOfTheRecentExits
-            && ! $events->goBackTo($startOfTheRecentExits);
+            && ! $events->goBackTo($startOfTheRecentExits)
+            && ! $this->lastExitDockerHoldsWasGraceful($container, $events);
+    }
+
+    private function lastExitDockerHoldsWasGraceful(ProjectContainer $container, DockerEvents $events): bool
+    {
+        $exits = $events->exitsOf($container->id);
+
+        return $exits !== [] && in_array($exits[array_key_last($exits)]['exitCode'], self::ExitCodesOfAGracefulStop, true);
     }
 
     private function couldNotStart(ProjectContainer $container): bool

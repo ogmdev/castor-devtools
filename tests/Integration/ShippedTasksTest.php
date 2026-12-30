@@ -74,11 +74,16 @@ function createCastorProject(): string
 
 function castor(string ...$arguments): CastorRun
 {
+    return castorIn(castorProject(), ...$arguments);
+}
+
+function castorIn(string $directory, string ...$arguments): CastorRun
+{
     $project = castorProject();
     $dockerCalls = $project.'/docker-calls.log';
     file_put_contents($dockerCalls, '');
 
-    $process = new Process([(string) realpath(RepositoryRoot.'/vendor/bin/castor'), ...$arguments], $project, [
+    $process = new Process([(string) realpath(RepositoryRoot.'/vendor/bin/castor'), ...$arguments], $directory, [
         'PATH' => realpath(FakeDockerDirectory).PATH_SEPARATOR.getenv('PATH'),
         'FAKE_DOCKER_CALLS' => $dockerCalls,
         'CASTOR_CACHE_DIR' => $project.'/.castor/cache',
@@ -195,6 +200,21 @@ test('worktree:init runs the worktree setup, which refuses the main checkout', f
 
     expect($run->exitCode)->toBe(1)
         ->and($run->saysWhateverTheLineWrap('is the main checkout, there is nothing to prepare'))->toBeTrue();
+});
+
+test('a task typed in a subdirectory of a worktree drives the main stack, in a project that leaves its checkout to git and Castor where it was started', function (): void {
+    $main = (string) realpath(castorProject());
+    $worktree = $main.'/worktrees/feature';
+    (new Process(['git', 'worktree', 'add', '--quiet', $worktree], $main))->mustRun();
+    copy($main.'/castor.composer.json', $worktree.'/castor.composer.json');
+    file_put_contents($worktree.'/castor.php', str_replace(
+        ["define('CASTOR_USE_CHDIR', true)", 'CurrentCheckout::use(Checkout::main(__DIR__));'],
+        ["define('CASTOR_USE_CHDIR', false)", ''],
+        (string) file_get_contents(CastorProjectFixture.'/castor.php'),
+    ));
+    mkdir($worktree.'/src');
+
+    expect(castorIn($worktree.'/src', 'docker:stop')->dockerCalls)->toBe(['compose --project-directory '.$main.' stop']);
 });
 
 test('dev:doctor names the consumer that crashes between two restarts, even when a container vanishes while it reads them', function (): void {
