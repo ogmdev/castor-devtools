@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Ogmdev\CastorDevtools\Checkout;
 use Ogmdev\CastorDevtools\Node;
+use Ogmdev\CastorDevtools\Shell;
 use Ogmdev\CastorDevtools\WorktreeSetup;
 
 test('npm runs in a throwaway node container named after the project, as the host user and group, without publishing a port', function (): void {
@@ -81,4 +82,13 @@ test('the node container follows the configured container root and npm cache', f
         '/home/dev/acme:/app',
         "cd '/app' && 'npm' 'ci'",
     );
+});
+
+test('a file that is missing or cannot be read as a file gives null, instead of an error or an empty content', function (): void {
+    $directory = temporaryDirectory('castor-devtools-read');
+    file_put_contents($directory.'/hosts', "127.0.0.1 acme.localhost\n");
+
+    expect(Shell::readableFileContents($directory.'/hosts'))->toBe("127.0.0.1 acme.localhost\n")
+        ->and(Shell::readableFileContents($directory.'/missing'))->toBeNull()
+        ->and(Shell::readableFileContents($directory))->toBeNull();
 });

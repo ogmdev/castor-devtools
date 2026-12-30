@@ -151,7 +151,7 @@ final readonly class LocalNetwork
             static fn (string $file): bool => is_file($file)
                 && in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), self::ExtensionsTraefikLoads, true)
                 && ! str_ends_with($file, self::LanSuffix.'.yaml')
-                && self::setsDefaultCertificate((string) @file_get_contents($file)),
+                && self::setsDefaultCertificate(Shell::readableFileContents($file) ?? ''),
         ));
     }
 
@@ -270,9 +270,7 @@ final readonly class LocalNetwork
         }
 
         // mkcert protects the key; openssl leaves the unprotected p12 to the umask.
-        if (! @chmod($this->p12File(), 0600)) {
-            throw new RuntimeException(sprintf('Unable to protect %s: the p12 holds the private key without password.', $this->p12File()));
-        }
+        fs()->chmod($this->p12File(), 0600);
 
         io()->writeln(sprintf('Certificate issued for %s.', implode(' and ', $names)));
 

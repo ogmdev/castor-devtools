@@ -258,7 +258,7 @@ final readonly class Environment
 
     public function applyHosts(): void
     {
-        $hostsContent = (string) @file_get_contents('/etc/hosts');
+        $hostsContent = Shell::readableFileContents('/etc/hosts') ?? '';
         $missing = $this->missingFromHostsFile($hostsContent);
 
         if ($missing === []) {
@@ -361,7 +361,7 @@ final readonly class Environment
      */
     public function hostsFindings(): array
     {
-        $missing = $this->missingFromHostsFile((string) @file_get_contents('/etc/hosts'));
+        $missing = $this->missingFromHostsFile(Shell::readableFileContents('/etc/hosts') ?? '');
 
         if ($missing === []) {
             return [Finding::ok('Local subdomains', 'all declared in /etc/hosts.')];

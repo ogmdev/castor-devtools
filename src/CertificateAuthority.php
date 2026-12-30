@@ -55,7 +55,7 @@ final readonly class CertificateAuthority
             return;
         }
 
-        $fingerprint = $this->fingerprint((string) @file_get_contents($pemPath));
+        $fingerprint = $this->fingerprint(Shell::readableFileContents($pemPath) ?? '');
         $store = run($this->buildWindowsRootStoreQueryCommand(), context()->withAllowFailure()->withQuiet());
 
         if ($fingerprint !== null && $this->isWindowsCaTrusted($store->getOutput(), $fingerprint)) {
@@ -92,11 +92,17 @@ final readonly class CertificateAuthority
             return $this->findingsFor(false, null);
         }
 
+        $pem = Shell::readableFileContents($pemPath);
+
+        if ($pem === null) {
+            return $this->findingsFor(true, null, authorityReadable: false);
+        }
+
         return $this->findingsFor(
             true,
-            $this->isTrustedBySystem($pemPath),
-            Shell::isWsl() ? $this->isTrustedByWindows($pemPath) : null,
-            $this->isCertificateSignedBy((string) @file_get_contents($certificateFile), (string) @file_get_contents($pemPath)),
+            $this->isTrustedBySystem($pemPath, $pem),
+            Shell::isWsl() ? $this->isTrustedByWindows($pem) : null,
+            $this->isCertificateSignedBy(Shell::readableFileContents($certificateFile) ?? '', $pem),
             $this->mkcertManagesSystemStore(),
         );
     }
@@ -110,9 +116,14 @@ final readonly class CertificateAuthority
         ?bool $trustedByWindows = null,
         ?bool $certificateSignedByAuthority = null,
         bool $mkcertManagesSystemStore = true,
+        bool $authorityReadable = true,
     ): array {
         if (! $authorityFound) {
             return [$this->missingCertificateAuthorityFinding()];
+        }
+
+        if (! $authorityReadable) {
+            return [$this->unreadableCertificateAuthorityFinding()];
         }
 
         $warnings = [
@@ -233,6 +244,17 @@ final readonly class CertificateAuthority
         );
     }
 
+    private function unreadableCertificateAuthorityFinding(): Finding
+    {
+        return new Finding(
+            subject: 'Certificate authority',
+            severity: FindingSeverity::Unknown,
+            detail: 'not checked: the rootCA.pem of mkcert cannot be read, so nothing tells whether the system trusts it or whether it signed the certificates.',
+            remedy: sprintf('Make "$(mkcert -CAROOT)/rootCA.pem" readable by your user, then run "%s" again.', $this->project->task(TaskKey::Doctor)),
+            documentationUrl: $this->project->setupDocumentationUrl,
+        );
+    }
+
     private function authorityUntrustedBySystemFinding(bool $mkcertManagesSystemStore): Finding
     {
         return new Finding(
@@ -259,11 +281,11 @@ final readonly class CertificateAuthority
         );
     }
 
-    private function isTrustedBySystem(string $pemPath): ?bool
+    private function isTrustedBySystem(string $pemPath, string $pem): ?bool
     {
         return match (PHP_OS_FAMILY) {
             'Darwin' => exit_code($this->buildSystemTrustCommand($pemPath), context()->withQuiet()) === 0,
-            'Linux' => $this->isTrustedByOpenSsl($pemPath),
+            'Linux' => $this->isTrustedByOpenSsl($pem),
             default => null,
         };
     }
@@ -274,16 +296,15 @@ final readonly class CertificateAuthority
             || array_any(self::MkcertLinuxAnchorDirectories, static fn (string $directory): bool => is_dir($directory));
     }
 
-    private function isTrustedByOpenSsl(string $pemPath): ?bool
+    private function isTrustedByOpenSsl(string $pem): ?bool
     {
         if (! function_exists('openssl_x509_checkpurpose')) {
             return null;
         }
 
         $stores = $this->openSslTrustStores();
-        $pem = @file_get_contents($pemPath);
 
-        if ($stores === [] || $pem === false) {
+        if ($stores === []) {
             return null;
         }
 
@@ -309,9 +330,9 @@ final readonly class CertificateAuthority
         ], file_exists(...)));
     }
 
-    private function isTrustedByWindows(string $pemPath): ?bool
+    private function isTrustedByWindows(string $pem): ?bool
     {
-        $fingerprint = $this->fingerprint((string) @file_get_contents($pemPath));
+        $fingerprint = $this->fingerprint($pem);
 
         if ($fingerprint === null || ! Shell::hasBinary('certutil.exe')) {
             return null;

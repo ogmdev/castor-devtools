@@ -49,6 +49,7 @@ test('a certificate authority the system does not trust is reported with the com
     $missing = certificateAuthority()->findingsFor(false, null);
     $untrustedByWindows = certificateAuthority()->findingsFor(true, true, false);
     $outOfReachOfMkcert = certificateAuthority()->findingsFor(true, false, mkcertManagesSystemStore: false);
+    $unreadable = certificateAuthority()->findingsFor(true, null, authorityReadable: false);
 
     expect($untrusted)->toHaveCount(1)
         ->and($untrusted[0]->severity)->toBe(FindingSeverity::Warning)
@@ -56,6 +57,9 @@ test('a certificate authority the system does not trust is reported with the com
         ->and($trusted)->toHaveCount(1)
         ->and($trusted[0]->needsAction())->toBeFalse()
         ->and(certificateAuthority()->findingsFor(true, null))->toBe([])
+        ->and($unreadable)->toHaveCount(1)
+        ->and($unreadable[0]->severity)->toBe(FindingSeverity::Unknown)
+        ->and($unreadable[0]->detail)->toStartWith('not checked: the rootCA.pem of mkcert cannot be read')
         ->and($missing)->toHaveCount(1)
         ->and($missing[0]->remedy)->toContain('"castor env:tls"')
         ->and($untrustedByWindows)->toHaveCount(1)
