@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use Castor\Attribute\AsTask;
 use Castor\Descriptor\TaskDescriptor;
+use Ogmdev\CastorDevtools\CurrentProject;
+use Ogmdev\CastorDevtools\ServiceOption;
 use Ogmdev\CastorDevtools\StandardTasks;
 use Ogmdev\CastorDevtools\Tasks;
 
@@ -126,6 +128,16 @@ test('descriptions come from Tasks, fall back to English, and name the project d
     expect(descriptionOf('docker:start', $tasks))->toBe('Démarre tout.')
         ->and(descriptionOf('docker:stop', $tasks))->toBe('Stops the containers, or one service with --service=.')
         ->and(descriptionOf('env:hosts', $tasks))->toBe('Déclare les sous-domaines *.acme.localhost dans /etc/hosts.');
+});
+
+test('the --service option is described in the language of the task descriptions', function (): void {
+    CurrentProject::use(sampleProject());
+    $english = (new ServiceOption)->description;
+    CurrentProject::use(sampleProject(['tasks' => new Tasks(descriptions: Tasks::FrenchDescriptions)]));
+
+    expect($english)->toBe('The service to act on, all of them when omitted.')
+        ->and((new ServiceOption)->description)->toBe(Tasks::FrenchDescriptions[Tasks::ServiceOption])
+        ->and(fn (): Tasks => new Tasks(descriptions: ['--servcie' => 'Le service.']))->toThrow(InvalidArgumentException::class);
 });
 
 test('a disabled task is left out, and a misspelt one is refused instead of staying on', function (): void {

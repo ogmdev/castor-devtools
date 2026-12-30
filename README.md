@@ -160,7 +160,7 @@ A project that replaces that task, or wants its own `assetsDev` task by default,
 
 `Tasks` names the standard tasks, and the messages name them through the same arguments, so a renamed task and the message that tells the developer to run it stay in step. `executable` is the command the messages print, `castor` by default and `./castor` for [the wrapper script](#the-castor-wrapper); `assetsDev` (`assets:dev`) names a task the project declares itself. A message of the project's own names a task the same way, with `$project->task(TaskKey::Tls)`: `TaskKey` has one case per argument.
 
-The descriptions are in English. `descriptions` replaces them, keyed by `Tasks` argument like `disabled`, and `Tasks::FrenchDescriptions` holds a French set; `{domain}` stands for the domain of the project. A key `Tasks` does not know fails the boot, so a typo never leaves a task on:
+The descriptions are in English. `descriptions` replaces them, keyed by `Tasks` argument like `disabled`, and `Tasks::FrenchDescriptions` holds a French set; `{domain}` stands for the domain of the project, and the key `Tasks::ServiceOption` describes the `--service=` option. A key `Tasks` does not know fails the boot, so a typo never leaves a task on:
 
 ```php
 tasks: new Tasks(

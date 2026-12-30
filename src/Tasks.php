@@ -8,6 +8,8 @@ use InvalidArgumentException;
 
 final readonly class Tasks
 {
+    public const string ServiceOption = '--service';
+
     public const array FrenchDescriptions = [
         'help' => 'Affiche les commandes du quotidien.',
         'doctor' => "Diagnostique l'environnement local : sous-domaines, certificats, Docker, ingress et vhosts.",
@@ -30,6 +32,7 @@ final readonly class Tasks
         'test' => 'Lance la suite de tests dans le conteneur PHP ; écrire -- avant une option que Castor lit aussi, comme --help.',
         'composer' => 'Lance une commande Composer dans un conteneur jetable du service PHP, puis recharge workers et consumers quand elle a changé vendor ; écrire -- avant une option que Castor lit aussi, comme --help.',
         'worktreeInit' => 'Prépare un worktree git : clone, copie et lie depuis le checkout principal ce que le projet déclare.',
+        self::ServiceOption => "Le service visé, tous les services si l'option est omise.",
     ];
 
     /**
@@ -64,7 +67,7 @@ final readonly class Tasks
         public array $disabled = [],
         public ?string $default = null,
     ) {
-        $this->refuseUnknownKeys('descriptions', array_keys($descriptions));
+        $this->refuseUnknownKeys('descriptions', array_values(array_diff(array_keys($descriptions), [self::ServiceOption])));
         $this->refuseUnknownKeys('disabled', $disabled);
         $this->refuseDefaultNoStandardTaskRuns($default);
     }
@@ -100,6 +103,11 @@ final readonly class Tasks
             TaskKey::Composer => $this->composer,
             TaskKey::WorktreeInit => $this->worktreeInit,
         };
+    }
+
+    public function serviceOptionDescription(): string
+    {
+        return $this->descriptions[self::ServiceOption] ?? 'The service to act on, all of them when omitted.';
     }
 
     public function isDisabled(TaskKey $key): bool
