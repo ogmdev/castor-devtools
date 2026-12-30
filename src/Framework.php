@@ -15,7 +15,7 @@ abstract readonly class Framework
      */
     public function runConsoleCommand(array $arguments, bool $tty = true): void
     {
-        $this->docker->runCommandInService($this->docker->phpService(), [...$this->consoleCommand(), ...$arguments], $tty);
+        $this->docker->runCommandInService($this->docker->project->phpService, [...$this->consoleCommand(), ...$arguments], $tty);
     }
 
     /**
@@ -24,7 +24,7 @@ abstract readonly class Framework
      */
     public function captureConsoleCommand(array $arguments, array $environment = []): string
     {
-        return $this->docker->captureCommandInService($this->docker->phpService(), [...$this->consoleCommand(), ...$arguments], $environment);
+        return $this->docker->captureCommandInService($this->docker->project->phpService, [...$this->consoleCommand(), ...$arguments], $environment);
     }
 
     public function clearCache(): void
@@ -41,13 +41,13 @@ abstract readonly class Framework
         io()->note($this->git->describeWorkingTree());
 
         foreach ($this->buildTestCommands($arguments) as $command) {
-            $this->docker->runCommandInService($this->docker->phpService(), $command);
+            $this->docker->runCommandInService($this->docker->project->phpService, $command);
         }
     }
 
     public function openPhpShell(): void
     {
-        $this->docker->openShellInService($this->docker->phpService());
+        $this->docker->openShellInService($this->docker->project->phpService);
     }
 
     /**
@@ -57,7 +57,7 @@ abstract readonly class Framework
      */
     public function buildConsoleCommand(array $arguments, bool $tty = false, array $environment = []): array
     {
-        return $this->docker->buildExecCommand($this->docker->phpService(), [...$this->consoleCommand(), ...$arguments], $tty, $environment);
+        return $this->docker->buildExecCommand($this->docker->project->phpService, [...$this->consoleCommand(), ...$arguments], $tty, $environment);
     }
 
     /**
@@ -68,7 +68,7 @@ abstract readonly class Framework
      */
     public function buildTestCommands(array $arguments = []): array
     {
-        $commands = $this->docker->project()->testCommands ?? $this->defaultTestCommands();
+        $commands = $this->docker->project->testCommands ?? $this->defaultTestCommands();
         $runner = array_pop($commands);
 
         return [...$commands, [...$runner, ...$arguments]];

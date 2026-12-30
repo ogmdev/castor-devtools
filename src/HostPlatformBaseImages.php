@@ -16,7 +16,7 @@ final readonly class HostPlatformBaseImages
 
     public function isGuarding(): bool
     {
-        return $this->docker->project()->baseImagePlatformGuard !== BaseImagePlatformGuard::Off;
+        return $this->docker->project->baseImagePlatformGuard !== BaseImagePlatformGuard::Off;
     }
 
     /**
@@ -228,8 +228,8 @@ final readonly class HostPlatformBaseImages
                 subject: 'Image platform',
                 severity: FindingSeverity::Unknown,
                 detail: 'not checked: docker compose does not print its configuration. This is not an extra problem.',
-                remedy: sprintf('Come back to this point after the fix under "Project containers", with "%s".', $this->docker->project()->task(TaskKey::Doctor)),
-                documentationUrl: $this->docker->project()->troubleshootingDocumentationUrl,
+                remedy: sprintf('Come back to this point after the fix under "Project containers", with "%s".', $this->docker->project->task(TaskKey::Doctor)),
+                documentationUrl: $this->docker->project->troubleshootingDocumentationUrl,
             )];
         }
 
@@ -254,7 +254,7 @@ final readonly class HostPlatformBaseImages
             return [Finding::ok('Image platform', sprintf('the built images match the %s engine.', $enginePlatform))];
         }
 
-        $project = $this->docker->project();
+        $project = $this->docker->project;
 
         return array_map(fn (string $platform, string $image): Finding => new Finding(
             subject: 'Image platform',
@@ -359,7 +359,7 @@ final readonly class HostPlatformBaseImages
 
     public function rebuildAdvice(): string
     {
-        $project = $this->docker->project();
+        $project = $this->docker->project;
 
         if ($project->hostPlatformBaseImagesCommand !== null) {
             return sprintf('Rebuild the base images for this engine with "%s".', implode(' ', $project->hostPlatformBaseImagesCommand));
@@ -374,7 +374,7 @@ final readonly class HostPlatformBaseImages
 
     private function offerToRebuildBaseImages(): void
     {
-        $command = $this->docker->project()->hostPlatformBaseImagesCommand;
+        $command = $this->docker->project->hostPlatformBaseImagesCommand;
 
         if ($command === null || ! InteractiveContext::confirm(sprintf('Rebuild the base images now with "%s"?', implode(' ', $command)), true)) {
             return;

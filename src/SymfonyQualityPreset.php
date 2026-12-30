@@ -86,7 +86,7 @@ final readonly class SymfonyQualityPreset
     {
         $docker = new DockerCompose;
 
-        return $docker->exitCodeOfOneOffCommandInService($docker->phpService(), $command);
+        return $docker->exitCodeOfOneOffCommandInService($docker->project->phpService, $command);
     }
 
     /**

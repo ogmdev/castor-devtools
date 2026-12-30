@@ -27,8 +27,8 @@ function mainCompose(): DockerCompose
 
 test('composer and artisan run in the configured php service', function (): void {
     expect((new Composer(mainCompose()))->buildComposerCommand(['install']))->toBe(['docker', 'compose', 'run', '-T', '--rm', 'php-app', 'composer', 'install'])
-        ->and((new Laravel(mainCompose()))->buildArtisanCommand(['route:list']))->toBe(['docker', 'compose', 'exec', '-T', 'php-app', 'php', 'artisan', 'route:list'])
-        ->and((new Laravel(mainCompose()))->buildArtisanCommand(['route:list'], ['API_ACTIVE' => 'true']))
+        ->and((new Laravel(mainCompose()))->buildConsoleCommand(['route:list']))->toBe(['docker', 'compose', 'exec', '-T', 'php-app', 'php', 'artisan', 'route:list'])
+        ->and((new Laravel(mainCompose()))->buildConsoleCommand(['route:list'], environment: ['API_ACTIVE' => 'true']))
         ->toBe(['docker', 'compose', 'exec', '-T', '-e', 'API_ACTIVE=true', 'php-app', 'php', 'artisan', 'route:list']);
 });
 
@@ -184,11 +184,17 @@ test('an interactive context keeps the terminal but still fails the task on a fa
 });
 
 test('quality tools hand their exit code back to the castor task instead of exiting', function (): void {
-    foreach (['PhpStan', 'Pint', 'Rector'] as $tool) {
+    $runSignatures = [
+        'PhpStan' => 'public function run(): int',
+        'Pint' => 'public function run(array $arguments = []): int',
+        'Rector' => 'public function run(array $arguments = []): int',
+    ];
+
+    foreach ($runSignatures as $tool => $runSignature) {
         $source = (string) file_get_contents(dirname(__DIR__, 2).'/src/'.$tool.'.php');
 
         expect($source)->not()->toContain('exit(')
-            ->and($source)->toContain('public function run(array $arguments = []): int');
+            ->and($source)->toContain($runSignature);
     }
 });
 

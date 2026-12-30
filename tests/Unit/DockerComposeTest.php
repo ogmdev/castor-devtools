@@ -18,7 +18,7 @@ test('a missing project configuration is reported with the call that fixes it', 
 test('the classes read the project registered in castor.php by default', function (): void {
     CurrentProject::use(sampleProject(['phpService' => 'php-registered']));
 
-    expect((new DockerCompose(checkout: Checkout::main('/srv')))->phpService())->toBe('php-registered');
+    expect((new DockerCompose(checkout: Checkout::main('/srv')))->project->phpService)->toBe('php-registered');
 });
 
 test('start, stop and restart target one service or the whole stack', function (): void {
@@ -60,10 +60,10 @@ test('exec keeps the tty for shells and passes environment variables', function 
 });
 
 test('nginx reloads follow a restart of its php service or of the whole stack only', function (): void {
-    expect(compose()->nginxServicesFor('php-app'))->toBe(['nginx'])
-        ->and(compose()->nginxServicesFor('php-api'))->toBe(['nginx-api'])
-        ->and(compose()->nginxServicesFor(null))->toBe(['nginx', 'nginx-api'])
-        ->and(compose()->nginxServicesFor('nginx'))->toBe([])
+    expect(compose()->project->nginxServicesFor('php-app'))->toBe(['nginx'])
+        ->and(compose()->project->nginxServicesFor('php-api'))->toBe(['nginx-api'])
+        ->and(compose()->project->nginxServicesFor(null))->toBe(['nginx', 'nginx-api'])
+        ->and(compose()->project->nginxServicesFor('nginx'))->toBe([])
         ->and(compose()->buildNginxReloadCommand('nginx'))->toBe(['docker', 'compose', 'exec', '-T', 'nginx', 'nginx', '-s', 'reload']);
 });
 
@@ -94,9 +94,9 @@ test('a reload from a worktree spares the processes that serve the main checkout
 });
 
 test('only the configured service prefixes receive the worktree directory', function (): void {
-    expect(compose()->mountsProjectAsWorkingDirectory('php-app'))->toBeTrue()
-        ->and(compose()->mountsProjectAsWorkingDirectory('test-php-app'))->toBeTrue()
-        ->and(compose()->mountsProjectAsWorkingDirectory('nginx'))->toBeFalse();
+    expect(compose()->project->mountsProjectAsWorkingDirectory('php-app'))->toBeTrue()
+        ->and(compose()->project->mountsProjectAsWorkingDirectory('test-php-app'))->toBeTrue()
+        ->and(compose()->project->mountsProjectAsWorkingDirectory('nginx'))->toBeFalse();
 });
 
 test('profiled commands enable the profile and can run as another user', function (): void {

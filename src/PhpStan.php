@@ -15,19 +15,12 @@ final readonly class PhpStan
         $this->project = $project ?? CurrentProject::get();
     }
 
-    /**
-     * @param  list<string>  $arguments
-     */
-    public function run(array $arguments = []): int
+    public function run(): int
     {
-        if ($arguments !== []) {
-            io()->note('Ignoring PHPStan arguments to keep local analysis identical to CI and preserve the result cache.');
-        }
-
         io()->note($this->git->describeWorkingTree());
 
         foreach ($this->buildCommands() as $command) {
-            $exitCode = $this->docker->exitCodeOfOneOffCommandInService($this->docker->phpService(), $command);
+            $exitCode = $this->docker->exitCodeOfOneOffCommandInService($this->docker->project->phpService, $command);
 
             if ($exitCode !== 0) {
                 return $exitCode;

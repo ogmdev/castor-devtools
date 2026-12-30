@@ -135,7 +135,7 @@ final readonly class AssetMapper
         }
 
         $removeCommand = $this->docker->buildExecCommand(
-            $this->docker->phpService(),
+            $this->docker->project->phpService,
             ['rm', '-f', '--', ...array_map(fn (string $file): string => $this->containerPath($checkout, $file), $files)],
         );
 
@@ -157,7 +157,7 @@ final readonly class AssetMapper
         $command = $this->buildCleanupCommand($filesBeforeCompilation);
 
         if ($command !== null) {
-            $this->docker->runCommandInService($this->docker->phpService(), $command);
+            $this->docker->runCommandInService($this->docker->project->phpService, $command);
         }
     }
 

@@ -19,24 +19,14 @@ final readonly class DockerCompose
 
     private const int FrankenPhpWorkersRestartTimeout = 60;
 
-    private Checkout $checkout;
+    public Project $project;
 
-    private Project $project;
+    private Checkout $checkout;
 
     public function __construct(?Project $project = null, ?Checkout $checkout = null)
     {
         $this->project = $project ?? CurrentProject::get();
         $this->checkout = $checkout ?? CurrentCheckout::get();
-    }
-
-    public function project(): Project
-    {
-        return $this->project;
-    }
-
-    public function phpService(): string
-    {
-        return $this->project->phpService;
     }
 
     /**
@@ -81,14 +71,6 @@ final readonly class DockerCompose
     /**
      * @return list<string>
      */
-    public function nginxServicesFor(?string $service): array
-    {
-        return $this->project->nginxServicesFor($service);
-    }
-
-    /**
-     * @return list<string>
-     */
     public function buildNginxReloadCommand(string $nginxService): array
     {
         return $this->buildComposeCommand(['exec', '-T', $nginxService, 'nginx', '-s', 'reload']);
@@ -96,7 +78,7 @@ final readonly class DockerCompose
 
     public function reloadNginxUpstreams(?string $service = null): void
     {
-        foreach ($this->nginxServicesFor($service) as $nginxService) {
+        foreach ($this->project->nginxServicesFor($service) as $nginxService) {
             run($this->buildNginxReloadCommand($nginxService), context()->withAllowFailure()->withQuiet());
         }
     }
@@ -121,7 +103,7 @@ final readonly class DockerCompose
     {
         $running = array_intersect($this->longRunningServices(), $runningServices);
         $consumers = array_values(array_intersect($running, $this->project->consumerServices));
-        $commands = in_array($this->phpService(), $running, true) ? [$this->buildFrankenPhpWorkersRestartCommand()] : [];
+        $commands = in_array($this->project->phpService, $running, true) ? [$this->buildFrankenPhpWorkersRestartCommand()] : [];
 
         if ($consumers !== []) {
             $commands[] = $this->buildComposeCommand(['restart', ...$consumers]);
@@ -138,7 +120,7 @@ final readonly class DockerCompose
         return $this->buildComposeCommand([
             'exec',
             '-T',
-            $this->phpService(),
+            $this->project->phpService,
             'curl',
             '--silent',
             '--show-error',
@@ -440,17 +422,12 @@ final readonly class DockerCompose
         return ['docker', 'compose', ...$this->checkout->composeOptions()];
     }
 
-    public function mountsProjectAsWorkingDirectory(string $service): bool
-    {
-        return $this->project->mountsProjectAsWorkingDirectory($service);
-    }
-
     /**
      * @return list<string>
      */
     private function buildContainerOptions(string $service): array
     {
-        return $this->mountsProjectAsWorkingDirectory($service) ? $this->checkout->containerOptions($this->project->containerRoot) : [];
+        return $this->project->mountsProjectAsWorkingDirectory($service) ? $this->checkout->containerOptions($this->project->containerRoot) : [];
     }
 
     /**
@@ -634,7 +611,7 @@ final readonly class DockerCompose
         }
 
         return [
-            ...($this->project->frankenPhpWorkerMode ? [$this->phpService()] : []),
+            ...($this->project->frankenPhpWorkerMode ? [$this->project->phpService] : []),
             ...$this->project->consumerServices,
         ];
     }

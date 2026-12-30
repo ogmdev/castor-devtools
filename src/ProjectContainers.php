@@ -414,9 +414,9 @@ final readonly class ProjectContainers
             subject: 'Project containers',
             severity: FindingSeverity::Blocking,
             detail: 'docker compose refuses the project: its containers cannot be started.',
-            remedy: sprintf('Fix what the error names, often the compose file or a variable of .env, then run "%s" again.', $this->docker->project()->task(TaskKey::Doctor)),
+            remedy: sprintf('Fix what the error names, often the compose file or a variable of .env, then run "%s" again.', $this->docker->project->task(TaskKey::Doctor)),
             effort: 'a few minutes',
-            documentationUrl: $this->docker->project()->troubleshootingDocumentationUrl,
+            documentationUrl: $this->docker->project->troubleshootingDocumentationUrl,
             evidence: $error === '' ? null : $error,
         );
     }
@@ -432,8 +432,8 @@ final readonly class ProjectContainers
             subject: 'Project containers',
             severity: FindingSeverity::Unknown,
             detail: sprintf('not checked: %s. docker compose refuses a service behind a profile, so it does not list them all.', implode(', ', $services)),
-            remedy: sprintf('Fix what the error names, then run "%s" again.', $this->docker->project()->task(TaskKey::Doctor)),
-            documentationUrl: $this->docker->project()->troubleshootingDocumentationUrl,
+            remedy: sprintf('Fix what the error names, then run "%s" again.', $this->docker->project->task(TaskKey::Doctor)),
+            documentationUrl: $this->docker->project->troubleshootingDocumentationUrl,
             evidence: $error === '' ? null : $error,
         );
     }
@@ -444,7 +444,7 @@ final readonly class ProjectContainers
             subject: 'Project containers',
             severity: FindingSeverity::Unknown,
             detail: $detail,
-            remedy: sprintf('Run "%s" again.', $this->docker->project()->task(TaskKey::Doctor)),
+            remedy: sprintf('Run "%s" again.', $this->docker->project->task(TaskKey::Doctor)),
         );
     }
 
@@ -466,7 +466,7 @@ final readonly class ProjectContainers
         return [$this->finding(
             FindingSeverity::Unknown,
             sprintf('nothing runs, and these exited on an error: %s. A crash, a reboot or an old stop can all leave that.', implode(', ', $exits)),
-            sprintf('Run "%s", then "%s" if one stops again.', $this->docker->project()->task(TaskKey::Start), $this->docker->project()->task(TaskKey::Logs, '--service=...')),
+            sprintf('Run "%s", then "%s" if one stops again.', $this->docker->project->task(TaskKey::Start), $this->docker->project->task(TaskKey::Logs, '--service=...')),
         )];
     }
 
@@ -475,7 +475,7 @@ final readonly class ProjectContainers
         return $this->finding(
             FindingSeverity::Warning,
             sprintf('%s fails its healthcheck.', $service),
-            sprintf('Read why with "%s", or turn the healthcheck off in compose when the service does not run what it probes.', $this->docker->project()->task(TaskKey::Logs, '--service='.$service)),
+            sprintf('Read why with "%s", or turn the healthcheck off in compose when the service does not run what it probes.', $this->docker->project->task(TaskKey::Logs, '--service='.$service)),
         );
     }
 
@@ -531,7 +531,7 @@ final readonly class ProjectContainers
                 'exited on an error: %s. Docker no longer remembers whether it was a crash or a stop you asked for.',
                 implode(', ', array_map(static fn (ProjectContainer $exit): string => sprintf('%s (code %d)', $exit->service, $exit->exitCode), $exits)),
             ),
-            sprintf('If you did not stop them, run "%s", then "%s" if one stops again.', $this->docker->project()->task(TaskKey::Start), $this->docker->project()->task(TaskKey::Logs, '--service=...')),
+            sprintf('If you did not stop them, run "%s", then "%s" if one stops again.', $this->docker->project->task(TaskKey::Start), $this->docker->project->task(TaskKey::Logs, '--service=...')),
         );
     }
 
@@ -540,7 +540,7 @@ final readonly class ProjectContainers
         return $this->finding(
             FindingSeverity::Warning,
             sprintf('%s was created but never started, often because a service it depends on was not ready in time.', $service),
-            sprintf('Run "%s".', $this->docker->project()->task(TaskKey::Start, '--service='.$service)),
+            sprintf('Run "%s".', $this->docker->project->task(TaskKey::Start, '--service='.$service)),
         );
     }
 
@@ -549,7 +549,7 @@ final readonly class ProjectContainers
         return $this->finding(
             FindingSeverity::Warning,
             sprintf('%s could not start: %s', $failure->service, $failure->startError),
-            sprintf('Fix what the error names, then run "%s".', $this->docker->project()->task(TaskKey::Start, '--service='.$failure->service)),
+            sprintf('Fix what the error names, then run "%s".', $this->docker->project->task(TaskKey::Start, '--service='.$failure->service)),
         );
     }
 
@@ -558,7 +558,7 @@ final readonly class ProjectContainers
         return $this->finding(
             FindingSeverity::Warning,
             sprintf('%s was killed for lack of memory.', $service),
-            sprintf('Raise its memory limit in compose, or the memory of the Docker engine, then run "%s".', $this->docker->project()->task(TaskKey::Start, '--service='.$service)),
+            sprintf('Raise its memory limit in compose, or the memory of the Docker engine, then run "%s".', $this->docker->project->task(TaskKey::Start, '--service='.$service)),
         );
     }
 
@@ -570,13 +570,13 @@ final readonly class ProjectContainers
         return $this->finding(
             FindingSeverity::Warning,
             sprintf('exited with code 255: %s. Docker gives this code to the containers that ran when it was killed, and PHP to a fatal error.', implode(', ', $services)),
-            sprintf('Run "%s", then "%s" if one stops again.', $this->docker->project()->task(TaskKey::Start), $this->docker->project()->task(TaskKey::Logs, '--service=...')),
+            sprintf('Run "%s", then "%s" if one stops again.', $this->docker->project->task(TaskKey::Start), $this->docker->project->task(TaskKey::Logs, '--service=...')),
         );
     }
 
     private function readLogsRemedy(string $service): string
     {
-        return sprintf('Read why with "%s".', $this->docker->project()->task(TaskKey::Logs, '--service='.$service));
+        return sprintf('Read why with "%s".', $this->docker->project->task(TaskKey::Logs, '--service='.$service));
     }
 
     private function finding(FindingSeverity $severity, string $detail, string $remedy): Finding
@@ -587,7 +587,7 @@ final readonly class ProjectContainers
             detail: $detail,
             remedy: $remedy,
             effort: 'a few minutes',
-            documentationUrl: $this->docker->project()->troubleshootingDocumentationUrl,
+            documentationUrl: $this->docker->project->troubleshootingDocumentationUrl,
         );
     }
 }

@@ -19,7 +19,7 @@ final readonly class Composer
      */
     public function runComposerCommand(array $arguments): void
     {
-        $this->docker->runOneOffCommandInService($this->docker->phpService(), ['composer', ...$arguments]);
+        $this->docker->runOneOffCommandInService($this->docker->project->phpService, ['composer', ...$arguments]);
     }
 
     /**
@@ -92,6 +92,6 @@ final readonly class Composer
      */
     public function buildComposerCommand(array $arguments): array
     {
-        return $this->docker->buildRunCommand($this->docker->phpService(), ['composer', ...$arguments]);
+        return $this->docker->buildRunCommand($this->docker->project->phpService, ['composer', ...$arguments]);
     }
 }
