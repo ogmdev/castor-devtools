@@ -68,6 +68,15 @@ final readonly class IngressRouting
     }
 
     /**
+     * @param  array<array-key, mixed>  $labels
+     * @param  list<array-key>  $networks
+     */
+    public function routes(array $labels, array $networks): bool
+    {
+        return ($labels[Ingress::EnableLabel] ?? '') === 'true' && in_array(Ingress::Network, $networks, true);
+    }
+
+    /**
      * @param  list<RunningContainer>  $containers
      * @return list<string>
      */
@@ -221,7 +230,7 @@ final readonly class IngressRouting
      */
     private function isRouted(array $container): bool
     {
-        return ($container['labels'][Ingress::EnableLabel] ?? '') === 'true' && in_array(Ingress::Network, $container['networks'], true);
+        return $this->routes($container['labels'], $container['networks']);
     }
 
     /**

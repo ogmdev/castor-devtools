@@ -7,6 +7,7 @@ use Ogmdev\CastorDevtools\DockerCompose;
 use Ogmdev\CastorDevtools\DockerEvents;
 use Ogmdev\CastorDevtools\Finding;
 use Ogmdev\CastorDevtools\FindingSeverity;
+use Ogmdev\CastorDevtools\ProjectContainer;
 use Ogmdev\CastorDevtools\ProjectContainers;
 
 function projectContainers(): ProjectContainers
@@ -15,28 +16,11 @@ function projectContainers(): ProjectContainers
 }
 
 /**
- * @param  array{state?: string, exitCode?: int, outOfMemory?: bool, startError?: string, restartCount?: int, startedAt?: float, finishedAt?: float, unhealthy?: bool, routed?: bool, stopRequested?: bool, stopRequestMayBeForgotten?: bool, failsInALoop?: bool}  $overrides
- * @return array{id: string, service: string, state: string, exitCode: int, outOfMemory: bool, startError: string, restartCount: int, startedAt: float, finishedAt: float, oneOff: bool, unhealthy: bool, routed: bool, stopRequested: bool, stopRequestMayBeForgotten: bool, failsInALoop: bool}
+ * @param  array<string, mixed>  $overrides
  */
-function projectContainer(string $service, array $overrides = []): array
+function projectContainer(string $service, array $overrides = []): ProjectContainer
 {
-    return [
-        'id' => 'id-'.$service,
-        'service' => $service,
-        'state' => $overrides['state'] ?? 'running',
-        'exitCode' => $overrides['exitCode'] ?? 0,
-        'outOfMemory' => $overrides['outOfMemory'] ?? false,
-        'startError' => $overrides['startError'] ?? '',
-        'restartCount' => $overrides['restartCount'] ?? 0,
-        'startedAt' => $overrides['startedAt'] ?? 0.0,
-        'finishedAt' => $overrides['finishedAt'] ?? 0.0,
-        'oneOff' => false,
-        'unhealthy' => $overrides['unhealthy'] ?? false,
-        'routed' => $overrides['routed'] ?? false,
-        'stopRequested' => $overrides['stopRequested'] ?? false,
-        'stopRequestMayBeForgotten' => $overrides['stopRequestMayBeForgotten'] ?? false,
-        'failsInALoop' => $overrides['failsInALoop'] ?? false,
-    ];
+    return new ProjectContainer(...['id' => 'id-'.$service, 'service' => $service, ...$overrides]);
 }
 
 /**
@@ -71,8 +55,8 @@ test('the containers of the project are read from docker inspect, without the on
 
     expect($containers)->toHaveCount(3)
         ->and(array_column($containers, 'routed'))->toBe([true, false, false])
-        ->and(projectContainers()->containersOfDeclaredServices($containers, ['8080', 'php']))->toBe([
-            ['id' => 'id-8080', 'service' => '8080', 'state' => 'exited', 'exitCode' => 137, 'outOfMemory' => true, 'startError' => '', 'restartCount' => 3, 'startedAt' => 1.5, 'finishedAt' => 2.123456, 'oneOff' => false, 'unhealthy' => true, 'routed' => true, 'stopRequested' => true, 'stopRequestMayBeForgotten' => false, 'failsInALoop' => false],
+        ->and(projectContainers()->containersOfDeclaredServices($containers, ['8080', 'php']))->toEqual([
+            new ProjectContainer(id: 'id-8080', service: '8080', state: 'exited', exitCode: 137, outOfMemory: true, restartCount: 3, startedAt: 1.5, finishedAt: 2.123456, unhealthy: true, routed: true, stopRequested: true),
         ])
         ->and(projectContainers()->buildProjectContainerIdsCommand())->toBe(['docker', 'compose', 'ps', '--all', '--quiet'])
         ->and(projectContainers()->parseContainerIds("aa\nbb\n"))->toBe(['aa', 'bb']);
@@ -87,7 +71,7 @@ test('the events are read up to the time docker gives, so a clock behind the wor
 });
 
 test('a consumer that fails in a loop blocks, even between two crashes, and one that recycles itself or recovered does not', function (): void {
-    $running = static fn (string $service, int $startedAt): array => projectContainer($service, ['restartCount' => 3, 'startedAt' => 1_800_000_000.0 + $startedAt]);
+    $running = static fn (string $service, int $startedAt): ProjectContainer => projectContainer($service, ['restartCount' => 3, 'startedAt' => 1_800_000_000.0 + $startedAt]);
     $events = dockerEvents([
         [0, 'id-crashes-slowly die 1'], [1, 'id-recycles die 0'],
         [180, 'id-crashes-slowly die 255'], [181, 'id-recycles die 143'],
@@ -106,7 +90,7 @@ test('a consumer that fails in a loop blocks, even between two crashes, and one 
 });
 
 test('an exit on an error is a crash only when the events docker still holds would show the stop', function (): void {
-    $exited = static fn (string $service, int $finishedAt): array => projectContainer($service, ['state' => 'exited', 'exitCode' => 1, 'finishedAt' => 1_800_000_000.0 + $finishedAt]);
+    $exited = static fn (string $service, int $finishedAt): ProjectContainer => projectContainer($service, ['state' => 'exited', 'exitCode' => 1, 'finishedAt' => 1_800_000_000.0 + $finishedAt]);
     $containers = [projectContainer('up'), $exited('stopped', 200), $exited('crashed', 300), $exited('older', 50)];
     $events = dockerEvents([[100, 'id-up exec_die: curl localhost 0'], [200, 'id-stopped stop '], [200, 'id-stopped die 1'], [300, 'id-crashed die 1']], readAt: 400);
     $findings = projectContainers()->findingsFor(projectContainers()->withEvents($containers, $events));
@@ -128,7 +112,7 @@ test('a service left behind by a dependency that was not ready is reported while
 });
 
 test('a service that crashed, ran out of memory or could not start is to watch, and one stopped on request is not', function (): void {
-    $exited = static fn (string $service, int $exitCode, array $overrides = []): array => projectContainer($service, ['state' => 'exited', 'exitCode' => $exitCode, ...$overrides]);
+    $exited = static fn (string $service, int $exitCode, array $overrides = []): ProjectContainer => projectContainer($service, ['state' => 'exited', 'exitCode' => $exitCode, ...$overrides]);
     $containers = [
         projectContainer('up'),
         $exited('8080', 1),

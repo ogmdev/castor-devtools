@@ -9,9 +9,6 @@ use Symfony\Component\Process\Process;
 use function Castor\context;
 use function Castor\run;
 
-/**
- * @phpstan-type ProjectContainer array{id: string, service: string, state: string, exitCode: int, outOfMemory: bool, startError: string, restartCount: int, startedAt: float, finishedAt: float, oneOff: bool, unhealthy: bool, routed: bool, stopRequested: bool, stopRequestMayBeForgotten: bool, failsInALoop: bool}
- */
 final readonly class ProjectContainers
 {
     private const array ExitCodesOfAGracefulStop = [0, 130, 143];
@@ -28,7 +25,7 @@ final readonly class ProjectContainers
 
     private const int SecondsAfterWhichDockerForgetsTheRestartsOfAContainer = 10;
 
-    public function __construct(private DockerCompose $docker) {}
+    public function __construct(private DockerCompose $docker, private IngressRouting $routing = new IngressRouting) {}
 
     /**
      * @return list<Finding>
@@ -85,7 +82,7 @@ final readonly class ProjectContainers
         $running = $this->countRunning($containers);
         $findings = [
             ...array_map($this->restartingServiceFinding(...), $this->restartingServices($containers)),
-            ...array_map($this->unstartableServiceFinding(...), $this->servicesThatCouldNotStart($containers)),
+            ...array_map($this->unstartableServiceFinding(...), $this->containersThatCouldNotStart($containers)),
             ...($running === 0 ? [] : array_map($this->neverStartedServiceFinding(...), $this->servicesNeverStarted($containers))),
             ...array_map($this->outOfMemoryServiceFinding(...), $this->servicesKilledForLackOfMemory($containers)),
             ...($running === 0 ? $this->stoppedStackFindings($containers) : $this->exitedServiceFindings($containers)),
@@ -144,12 +141,11 @@ final readonly class ProjectContainers
      */
     public function withEvents(array $containers, DockerEvents $events): array
     {
-        return array_map(fn (array $container): array => [
-            ...$container,
-            'stopRequested' => $container['stopRequested'] || $events->endWithAStopOf($container['id']),
-            'stopRequestMayBeForgotten' => ! $events->wouldShowTheStopBehindAnExitAt($container['finishedAt']),
-            'failsInALoop' => $this->restartedRepeatedly($container) && $this->keepsFailing($container, $events),
-        ], $containers);
+        return array_map(fn (ProjectContainer $container): ProjectContainer => $container->knowingFromEvents(
+            stopRequested: $container->stopRequested || $events->endWithAStopOf($container->id),
+            stopRequestMayBeForgotten: ! $events->wouldShowTheStopBehindAnExitAt($container->finishedAt),
+            failsInALoop: $this->restartedRepeatedly($container) && $this->keepsFailing($container, $events),
+        ), $containers);
     }
 
     /**
@@ -171,23 +167,21 @@ final readonly class ProjectContainers
             $networks = $container['NetworkSettings']['Networks'] ?? null;
             $restartPolicy = $container['HostConfig']['RestartPolicy']['Name'] ?? null;
 
-            $containers[] = [
-                'id' => is_string($container['Id'] ?? null) ? $container['Id'] : '',
-                'service' => $labels['com.docker.compose.service'],
-                'state' => is_string($state['Status'] ?? null) ? $state['Status'] : '',
-                'exitCode' => is_int($state['ExitCode'] ?? null) ? $state['ExitCode'] : 0,
-                'outOfMemory' => ($state['OOMKilled'] ?? false) === true,
-                'startError' => is_string($state['Error'] ?? null) ? trim($state['Error']) : '',
-                'restartCount' => is_int($container['RestartCount'] ?? null) ? $container['RestartCount'] : 0,
-                'startedAt' => DockerEvents::secondsOf(is_string($state['StartedAt'] ?? null) ? $state['StartedAt'] : ''),
-                'finishedAt' => DockerEvents::secondsOf(is_string($state['FinishedAt'] ?? null) ? $state['FinishedAt'] : ''),
-                'oneOff' => ($labels['com.docker.compose.oneoff'] ?? null) === 'True',
-                'unhealthy' => ($state['Health']['Status'] ?? null) === 'unhealthy',
-                'routed' => ($labels[Ingress::EnableLabel] ?? null) === 'true' && is_array($networks) && array_key_exists(Ingress::Network, $networks),
-                'stopRequested' => in_array($restartPolicy, self::RestartPoliciesOnlyAStopRequestEnds, true),
-                'stopRequestMayBeForgotten' => false,
-                'failsInALoop' => false,
-            ];
+            $containers[] = new ProjectContainer(
+                id: is_string($container['Id'] ?? null) ? $container['Id'] : '',
+                service: $labels['com.docker.compose.service'],
+                state: is_string($state['Status'] ?? null) ? $state['Status'] : '',
+                exitCode: is_int($state['ExitCode'] ?? null) ? $state['ExitCode'] : 0,
+                outOfMemory: ($state['OOMKilled'] ?? false) === true,
+                startError: is_string($state['Error'] ?? null) ? trim($state['Error']) : '',
+                restartCount: is_int($container['RestartCount'] ?? null) ? $container['RestartCount'] : 0,
+                startedAt: DockerEvents::secondsOf(is_string($state['StartedAt'] ?? null) ? $state['StartedAt'] : ''),
+                finishedAt: DockerEvents::secondsOf(is_string($state['FinishedAt'] ?? null) ? $state['FinishedAt'] : ''),
+                oneOff: ($labels['com.docker.compose.oneoff'] ?? null) === 'True',
+                unhealthy: ($state['Health']['Status'] ?? null) === 'unhealthy',
+                routed: $this->routing->routes($labels, is_array($networks) ? array_keys($networks) : []),
+                stopRequested: in_array($restartPolicy, self::RestartPoliciesOnlyAStopRequestEnds, true),
+            );
         }
 
         return $containers;
@@ -202,7 +196,7 @@ final readonly class ProjectContainers
     {
         return array_values(array_filter(
             $containers,
-            static fn (array $container): bool => ! $container['oneOff'] && in_array($container['service'], $declaredServices, true),
+            static fn (ProjectContainer $container): bool => ! $container->oneOff && in_array($container->service, $declaredServices, true),
         ));
     }
 
@@ -213,7 +207,7 @@ final readonly class ProjectContainers
      */
     private function undeclaredServices(array $containers, array $declaredServices): array
     {
-        return $this->servicesOf($containers, static fn (array $container): bool => ! $container['oneOff'] && ! in_array($container['service'], $declaredServices, true));
+        return $this->servicesOf($containers, static fn (ProjectContainer $container): bool => ! $container->oneOff && ! in_array($container->service, $declaredServices, true));
     }
 
     /**
@@ -222,7 +216,7 @@ final readonly class ProjectContainers
      */
     private function unhealthyServicesTheIngressDoesNotRoute(array $containers): array
     {
-        return $this->servicesOf($containers, static fn (array $container): bool => $container['state'] === 'running' && $container['unhealthy'] && ! $container['routed']);
+        return $this->servicesOf($containers, static fn (ProjectContainer $container): bool => $container->state === 'running' && $container->unhealthy && ! $container->routed);
     }
 
     /**
@@ -231,23 +225,20 @@ final readonly class ProjectContainers
      */
     private function restartingServices(array $containers): array
     {
-        return $this->servicesOf($containers, static fn (array $container): bool => match ($container['state']) {
-            'restarting' => $container['exitCode'] !== 0 || $container['failsInALoop'],
-            'running' => $container['failsInALoop'],
+        return $this->servicesOf($containers, static fn (ProjectContainer $container): bool => match ($container->state) {
+            'restarting' => $container->exitCode !== 0 || $container->failsInALoop,
+            'running' => $container->failsInALoop,
             default => false,
         });
     }
 
     /**
      * @param  list<ProjectContainer>  $containers
-     * @return list<array{service: string, error: string}>
+     * @return list<ProjectContainer>
      */
-    private function servicesThatCouldNotStart(array $containers): array
+    private function containersThatCouldNotStart(array $containers): array
     {
-        return array_map(
-            static fn (array $container): array => ['service' => $container['service'], 'error' => $container['startError']],
-            array_values(array_filter($containers, $this->couldNotStart(...))),
-        );
+        return array_values(array_filter($containers, $this->couldNotStart(...)));
     }
 
     /**
@@ -256,7 +247,7 @@ final readonly class ProjectContainers
      */
     private function servicesNeverStarted(array $containers): array
     {
-        return $this->servicesOf($containers, static fn (array $container): bool => $container['state'] === 'created' && $container['startError'] === '');
+        return $this->servicesOf($containers, static fn (ProjectContainer $container): bool => $container->state === 'created' && $container->startError === '');
     }
 
     /**
@@ -265,9 +256,9 @@ final readonly class ProjectContainers
      */
     private function servicesKilledForLackOfMemory(array $containers): array
     {
-        return $this->servicesOf($containers, fn (array $container): bool => $this->exitedOnItsOwn($container)
-            && $container['outOfMemory']
-            && $container['exitCode'] === self::ExitCodeOfAKilledContainer);
+        return $this->servicesOf($containers, fn (ProjectContainer $container): bool => $this->exitedOnItsOwn($container)
+            && $container->outOfMemory
+            && $container->exitCode === self::ExitCodeOfAKilledContainer);
     }
 
     /**
@@ -276,22 +267,19 @@ final readonly class ProjectContainers
      */
     private function servicesDockerMayHaveLost(array $containers): array
     {
-        return $this->servicesOf($containers, fn (array $container): bool => $this->exitedOnItsOwn($container)
-            && $container['exitCode'] === self::ExitCodeDockerGivesToAContainerItLost);
+        return $this->servicesOf($containers, fn (ProjectContainer $container): bool => $this->exitedOnItsOwn($container)
+            && $container->exitCode === self::ExitCodeDockerGivesToAContainerItLost);
     }
 
     /**
      * @param  list<ProjectContainer>  $containers
-     * @return list<array{service: string, exitCode: int, stopRequestMayBeForgotten: bool}>
+     * @return list<ProjectContainer>
      */
-    private function crashedServices(array $containers): array
+    private function crashedContainers(array $containers): array
     {
         $codesReportedElsewhere = [...self::ExitCodesOfAGracefulStop, self::ExitCodeOfAKilledContainer, self::ExitCodeDockerGivesToAContainerItLost];
 
-        return array_map(
-            static fn (array $container): array => ['service' => $container['service'], 'exitCode' => $container['exitCode'], 'stopRequestMayBeForgotten' => $container['stopRequestMayBeForgotten']],
-            array_values(array_filter($containers, fn (array $container): bool => $this->exitedOnItsOwn($container) && ! in_array($container['exitCode'], $codesReportedElsewhere, true))),
-        );
+        return array_values(array_filter($containers, fn (ProjectContainer $container): bool => $this->exitedOnItsOwn($container) && ! in_array($container->exitCode, $codesReportedElsewhere, true)));
     }
 
     /**
@@ -299,7 +287,7 @@ final readonly class ProjectContainers
      */
     private function countRunning(array $containers): int
     {
-        return count(array_filter($containers, static fn (array $container): bool => in_array($container['state'], ['running', 'restarting'], true)));
+        return count(array_filter($containers, static fn (ProjectContainer $container): bool => $container->isUp()));
     }
 
     /**
@@ -312,21 +300,15 @@ final readonly class ProjectContainers
         return array_values(array_unique(array_column(array_filter($containers, $matches), 'service')));
     }
 
-    /**
-     * @param  ProjectContainer  $container
-     */
-    private function restartedRepeatedly(array $container): bool
+    private function restartedRepeatedly(ProjectContainer $container): bool
     {
-        return $container['restartCount'] >= self::FailedExitsThatMakeALoop;
+        return $container->restartCount >= self::FailedExitsThatMakeALoop;
     }
 
-    /**
-     * @param  ProjectContainer  $container
-     */
-    private function keepsFailing(array $container, DockerEvents $events): bool
+    private function keepsFailing(ProjectContainer $container, DockerEvents $events): bool
     {
         $failureTimes = array_column(array_filter(
-            $events->exitsOf($container['id']),
+            $events->exitsOf($container->id),
             static fn (array $exit): bool => $exit['time'] >= $events->readAt - self::RecentExitsWindowInSeconds && ! in_array($exit['exitCode'], self::ExitCodesOfAGracefulStop, true),
         ), 'time');
 
@@ -336,25 +318,19 @@ final readonly class ProjectContainers
 
         $longestTimeBetweenFailures = max(0.0, ...array_map(static fn (float $previous, float $next): float => $next - $previous, array_slice($failureTimes, 0, -1), array_slice($failureTimes, 1)));
 
-        return $events->readAt - $container['startedAt'] <= max(self::SecondsAfterWhichDockerForgetsTheRestartsOfAContainer, 2 * $longestTimeBetweenFailures);
+        return $events->readAt - $container->startedAt <= max(self::SecondsAfterWhichDockerForgetsTheRestartsOfAContainer, 2 * $longestTimeBetweenFailures);
     }
 
-    /**
-     * @param  ProjectContainer  $container
-     */
-    private function couldNotStart(array $container): bool
+    private function couldNotStart(ProjectContainer $container): bool
     {
-        return $container['startError'] !== '' && in_array($container['state'], ['created', 'exited'], true);
+        return $container->startError !== '' && in_array($container->state, ['created', 'exited'], true);
     }
 
-    /**
-     * @param  ProjectContainer  $container
-     */
-    private function exitedOnItsOwn(array $container): bool
+    private function exitedOnItsOwn(ProjectContainer $container): bool
     {
-        return $container['state'] === 'exited'
+        return $container->state === 'exited'
             && ! $this->couldNotStart($container)
-            && ! $container['stopRequested'];
+            && ! $container->stopRequested;
     }
 
     private function errorWithoutTheWarningsOfCompose(string $errorOutput): string
@@ -385,12 +361,9 @@ final readonly class ProjectContainers
         ];
     }
 
-    /**
-     * @param  ProjectContainer  $container
-     */
-    private function needsEvents(array $container): bool
+    private function needsEvents(ProjectContainer $container): bool
     {
-        return $this->restartedRepeatedly($container) || ($this->exitedOnItsOwn($container) && $container['exitCode'] !== 0);
+        return $this->restartedRepeatedly($container) || ($this->exitedOnItsOwn($container) && $container->exitCode !== 0);
     }
 
     private function readEvents(): DockerEvents
@@ -460,7 +433,7 @@ final readonly class ProjectContainers
     private function stoppedStackFindings(array $containers): array
     {
         $exits = [
-            ...array_map(static fn (array $crash): string => sprintf('%s (code %d)', $crash['service'], $crash['exitCode']), $this->crashedServices($containers)),
+            ...array_map(static fn (ProjectContainer $crash): string => sprintf('%s (code %d)', $crash->service, $crash->exitCode), $this->crashedContainers($containers)),
             ...array_map(static fn (string $service): string => sprintf('%s (code 255)', $service), $this->servicesDockerMayHaveLost($containers)),
         ];
 
@@ -491,9 +464,9 @@ final readonly class ProjectContainers
     private function exitedServiceFindings(array $containers): array
     {
         $lostServices = $this->servicesDockerMayHaveLost($containers);
-        $exits = $this->crashedServices($containers);
-        $crashes = array_values(array_filter($exits, static fn (array $exit): bool => ! $exit['stopRequestMayBeForgotten']));
-        $unexplainedExits = array_values(array_filter($exits, static fn (array $exit): bool => $exit['stopRequestMayBeForgotten']));
+        $exits = $this->crashedContainers($containers);
+        $crashes = array_values(array_filter($exits, static fn (ProjectContainer $exit): bool => ! $exit->stopRequestMayBeForgotten));
+        $unexplainedExits = array_values(array_filter($exits, static fn (ProjectContainer $exit): bool => $exit->stopRequestMayBeForgotten));
 
         return [
             ...array_map($this->crashedServiceFinding(...), $crashes),
@@ -507,20 +480,17 @@ final readonly class ProjectContainers
         return $this->finding(FindingSeverity::Blocking, sprintf('%s keeps restarting.', $service), $this->readLogsRemedy($service));
     }
 
-    /**
-     * @param  array{service: string, exitCode: int, stopRequestMayBeForgotten: bool}  $crash
-     */
-    private function crashedServiceFinding(array $crash): Finding
+    private function crashedServiceFinding(ProjectContainer $crash): Finding
     {
         return $this->finding(
             FindingSeverity::Warning,
-            sprintf('%s exited with code %d.', $crash['service'], $crash['exitCode']),
-            $this->readLogsRemedy($crash['service']),
+            sprintf('%s exited with code %d.', $crash->service, $crash->exitCode),
+            $this->readLogsRemedy($crash->service),
         );
     }
 
     /**
-     * @param  non-empty-list<array{service: string, exitCode: int, stopRequestMayBeForgotten: bool}>  $exits
+     * @param  non-empty-list<ProjectContainer>  $exits
      */
     private function unexplainedExitsFinding(array $exits): Finding
     {
@@ -528,7 +498,7 @@ final readonly class ProjectContainers
             FindingSeverity::Unknown,
             sprintf(
                 'exited on an error: %s. Docker no longer remembers whether it was a crash or a stop you asked for.',
-                implode(', ', array_map(static fn (array $exit): string => sprintf('%s (code %d)', $exit['service'], $exit['exitCode']), $exits)),
+                implode(', ', array_map(static fn (ProjectContainer $exit): string => sprintf('%s (code %d)', $exit->service, $exit->exitCode), $exits)),
             ),
             sprintf('If you did not stop them, run "%s", then "%s" if one stops again.', $this->docker->project()->task(TaskKey::Start), $this->docker->project()->task(TaskKey::Logs, '--service=...')),
         );
@@ -543,15 +513,12 @@ final readonly class ProjectContainers
         );
     }
 
-    /**
-     * @param  array{service: string, error: string}  $failure
-     */
-    private function unstartableServiceFinding(array $failure): Finding
+    private function unstartableServiceFinding(ProjectContainer $failure): Finding
     {
         return $this->finding(
             FindingSeverity::Warning,
-            sprintf('%s could not start: %s', $failure['service'], $failure['error']),
-            sprintf('Fix what the error names, then run "%s".', $this->docker->project()->task(TaskKey::Start, '--service='.$failure['service'])),
+            sprintf('%s could not start: %s', $failure->service, $failure->startError),
+            sprintf('Fix what the error names, then run "%s".', $this->docker->project()->task(TaskKey::Start, '--service='.$failure->service)),
         );
     }
 
