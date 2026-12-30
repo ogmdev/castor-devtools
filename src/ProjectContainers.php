@@ -87,6 +87,7 @@ final readonly class ProjectContainers
             ...array_map($this->outOfMemoryServiceFinding(...), $this->servicesKilledForLackOfMemory($containers)),
             ...($running === 0 ? $this->stoppedStackFindings($containers) : $this->exitedServiceFindings($containers)),
             ...array_map($this->unhealthyServiceFinding(...), $this->unhealthyServicesTheIngressDoesNotRoute($containers)),
+            ...array_map($this->forgottenRestartsFinding(...), $this->servicesWhoseRestartLoopDockerMayHaveForgotten($containers)),
         ];
 
         return $findings === []
@@ -141,11 +142,16 @@ final readonly class ProjectContainers
      */
     public function withEvents(array $containers, DockerEvents $events): array
     {
-        return array_map(fn (ProjectContainer $container): ProjectContainer => $container->knowingFromEvents(
-            stopRequested: $container->stopRequested || $events->endWithAStopOf($container->id),
-            stopRequestMayBeForgotten: ! $events->wouldShowTheStopBehindAnExitAt($container->finishedAt),
-            failsInALoop: $this->restartedRepeatedly($container) && $this->keepsFailing($container, $events),
-        ), $containers);
+        return array_map(function (ProjectContainer $container) use ($events): ProjectContainer {
+            $failsInALoop = $this->restartedRepeatedly($container) && $this->keepsFailing($container, $events);
+
+            return $container->knowingFromEvents(
+                stopRequested: $container->stopRequested || $events->endWithAStopOf($container->id),
+                stopRequestMayBeForgotten: ! $events->wouldShowTheStopBehindAnExitAt($container->finishedAt),
+                failsInALoop: $failsInALoop,
+                restartLoopMayBeForgotten: ! $failsInALoop && $this->mayHaveRestartedInALoopDockerForgot($container, $events),
+            );
+        }, $containers);
     }
 
     /**
@@ -230,6 +236,18 @@ final readonly class ProjectContainers
             'running' => $container->failsInALoop,
             default => false,
         });
+    }
+
+    /**
+     * @param  list<ProjectContainer>  $containers
+     * @return list<string>
+     */
+    private function servicesWhoseRestartLoopDockerMayHaveForgotten(array $containers): array
+    {
+        return array_values(array_diff(
+            $this->servicesOf($containers, static fn (ProjectContainer $container): bool => $container->isUp() && $container->restartLoopMayBeForgotten),
+            $this->restartingServices($containers),
+        ));
     }
 
     /**
@@ -321,6 +339,15 @@ final readonly class ProjectContainers
         return $events->readAt - $container->startedAt <= max(self::SecondsAfterWhichDockerForgetsTheRestartsOfAContainer, 2 * $longestTimeBetweenFailures);
     }
 
+    private function mayHaveRestartedInALoopDockerForgot(ProjectContainer $container, DockerEvents $events): bool
+    {
+        $startOfTheRecentExits = $events->readAt - self::RecentExitsWindowInSeconds;
+
+        return $this->restartedRepeatedly($container)
+            && $container->startedAt > $startOfTheRecentExits
+            && ! $events->goBackTo($startOfTheRecentExits);
+    }
+
     private function couldNotStart(ProjectContainer $container): bool
     {
         return $container->startError !== '' && in_array($container->state, ['created', 'exited'], true);
@@ -353,12 +380,7 @@ final readonly class ProjectContainers
             return $this->findingsFor($containers);
         }
 
-        $events = $this->readEvents();
-
-        return [
-            ...$this->findingsFor($this->withEvents($containers, $events)),
-            ...($events->areEmpty() && array_any($containers, $this->restartedRepeatedly(...)) ? [$this->uncheckedFinding('slow restart loops not checked: docker events lists nothing.')] : []),
-        ];
+        return $this->findingsFor($this->withEvents($containers, $this->readEvents()));
     }
 
     private function needsEvents(ProjectContainer $container): bool
@@ -473,6 +495,15 @@ final readonly class ProjectContainers
             ...($unexplainedExits === [] ? [] : [$this->unexplainedExitsFinding($unexplainedExits)]),
             ...($lostServices === [] ? [] : [$this->lostServicesFinding($lostServices)]),
         ];
+    }
+
+    private function forgottenRestartsFinding(string $service): Finding
+    {
+        return $this->finding(
+            FindingSeverity::Unknown,
+            sprintf('%s restarted several times and runs now: a slow restart loop is not checked. Docker no longer holds the events of the last %d minutes, where a loop shows.', $service, intdiv(self::RecentExitsWindowInSeconds, 60)),
+            $this->readLogsRemedy($service),
+        );
     }
 
     private function restartingServiceFinding(string $service): Finding

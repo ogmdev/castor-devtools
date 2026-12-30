@@ -73,6 +73,7 @@ test('the events are read up to the time docker gives, so a clock behind the wor
 test('a consumer that fails in a loop blocks, even between two crashes, and one that recycles itself or recovered does not', function (): void {
     $running = static fn (string $service, int $startedAt): ProjectContainer => projectContainer($service, ['restartCount' => 3, 'startedAt' => 1_800_000_000.0 + $startedAt]);
     $events = dockerEvents([
+        [-200, 'id-recycles die 0'],
         [0, 'id-crashes-slowly die 1'], [1, 'id-recycles die 0'],
         [180, 'id-crashes-slowly die 255'], [181, 'id-recycles die 143'],
         [200, 'id-recovered die 1'], [201, 'id-recovered die 1'], [203, 'id-recovered die 1'],
@@ -87,6 +88,23 @@ test('a consumer that fails in a loop blocks, even between two crashes, and one 
     expect(findingDetails($findings))->toBe(['crashes keeps restarting.', 'crashes-slowly keeps restarting.', 'just-restarted keeps restarting.'])
         ->and($findings[0]->severity)->toBe(FindingSeverity::Blocking)
         ->and($findings[0]->remedy)->toContain('"castor docker:logs --service=crashes"');
+});
+
+test('a restart loop slower than the events docker still holds is told not checked, instead of running', function (): void {
+    $restarted = static fn (string $service, int $startedAt): ProjectContainer => projectContainer($service, ['restartCount' => 3, 'startedAt' => 1_800_000_000.0 + $startedAt]);
+    $containers = [$restarted('crashes-slowly', 181), $restarted('just-restarted', 397), $restarted('settled', -300), projectContainer('never-restarted')];
+    $heldForFourMinutes = dockerEvents([[160, 'id-never-restarted exec_die: curl localhost 0'], [180, 'id-crashes-slowly die 255'], [395, 'id-just-restarted die 1'], [396, 'id-just-restarted die 1']], readAt: 400);
+    $findings = projectContainers()->findingsFor(projectContainers()->withEvents($containers, $heldForFourMinutes));
+
+    expect(findingDetails($findings))->toBe([
+        'just-restarted keeps restarting.',
+        'crashes-slowly restarted several times and runs now: a slow restart loop is not checked. Docker no longer holds the events of the last 10 minutes, where a loop shows.',
+    ])->and($findings[1]->severity)->toBe(FindingSeverity::Unknown)
+        ->and($findings[1]->remedy)->toContain('"castor docker:logs --service=crashes-slowly"')
+        ->and(findingDetails(projectContainers()->findingsFor(projectContainers()->withEvents($containers, dockerEvents([], readAt: 400)))))->toBe([
+            'crashes-slowly restarted several times and runs now: a slow restart loop is not checked. Docker no longer holds the events of the last 10 minutes, where a loop shows.',
+            'just-restarted restarted several times and runs now: a slow restart loop is not checked. Docker no longer holds the events of the last 10 minutes, where a loop shows.',
+        ]);
 });
 
 test('an exit on an error is a crash only when the events docker still holds would show the stop', function (): void {

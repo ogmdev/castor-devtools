@@ -71,9 +71,9 @@ final readonly class DockerEvents
         return $time === false ? 0.0 : (float) $time->format('U.u');
     }
 
-    public function areEmpty(): bool
+    public function goBackTo(float $time): bool
     {
-        return $this->oldestTime === null;
+        return $this->oldestTime !== null && $this->oldestTime <= $time;
     }
 
     public function wouldShowTheStopBehindAnExitAt(float $exitTime): bool
