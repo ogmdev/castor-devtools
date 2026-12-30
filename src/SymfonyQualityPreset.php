@@ -11,19 +11,19 @@ final readonly class SymfonyQualityPreset
 {
     public const array ContainerWarmup = ['php', 'bin/console', 'cache:warmup', '--env=dev', '--quiet'];
 
-    /** @var Closure(list<string>): void */
-    private Closure $runInPhpService;
+    /** @var Closure(list<string>): int */
+    private Closure $exitCodeInPhpService;
 
     /**
-     * @param  (Closure(list<string>): void)|null  $runInPhpService
+     * @param  (Closure(list<string>): int)|null  $exitCodeInPhpService
      */
     public function __construct(
         private PhpStan $phpStan = new PhpStan,
-        ?Closure $runInPhpService = null,
+        ?Closure $exitCodeInPhpService = null,
         private ?SymfonyStyle $output = null,
         private Rector $rector = new Rector,
     ) {
-        $this->runInPhpService = $runInPhpService ?? $this->runOneOffInPhpService(...);
+        $this->exitCodeInPhpService = $exitCodeInPhpService ?? $this->exitCodeOfOneOffInPhpService(...);
     }
 
     public function check(): QualityGate
@@ -38,7 +38,7 @@ final readonly class SymfonyQualityPreset
 
     public function runPhpStan(): int
     {
-        $warmupExitCode = $this->exitCodeOfContainerWarmup();
+        $warmupExitCode = ($this->exitCodeInPhpService)(self::ContainerWarmup);
 
         return $warmupExitCode === 0 ? $this->phpStan->run() : $warmupExitCode;
     }
@@ -48,7 +48,7 @@ final readonly class SymfonyQualityPreset
      */
     public function runRector(array $arguments = []): int
     {
-        $warmupExitCode = $this->exitCodeOfContainerWarmup();
+        $warmupExitCode = ($this->exitCodeInPhpService)(self::ContainerWarmup);
 
         return $warmupExitCode === 0 ? $this->rector->run($arguments) : $warmupExitCode;
     }
@@ -79,36 +79,26 @@ final readonly class SymfonyQualityPreset
         ];
     }
 
-    private function exitCodeOfContainerWarmup(): int
-    {
-        try {
-            ($this->runInPhpService)(self::ContainerWarmup);
-        } catch (CommandFailedException $commandFailedException) {
-            return $commandFailedException->exitCode;
-        }
-
-        return 0;
-    }
-
     /**
      * @param  list<string>  $command
      */
-    private function runOneOffInPhpService(array $command): void
+    private function exitCodeOfOneOffInPhpService(array $command): int
     {
         $docker = new DockerCompose;
-        $docker->runOneOffCommandInService($docker->phpService(), $command, suppressCastorError: true);
+
+        return $docker->exitCodeOfOneOffCommandInService($docker->phpService(), $command);
     }
 
     /**
      * @param  list<list<string>>  $commands
-     * @return array<string, callable(): void>
+     * @return array<string, callable(): int>
      */
     private function steps(array $commands): array
     {
         $steps = [];
 
         foreach ($commands as $command) {
-            $steps[implode(' ', $command)] = fn () => ($this->runInPhpService)($command);
+            $steps[implode(' ', $command)] = fn (): int => ($this->exitCodeInPhpService)($command);
         }
 
         return $steps;

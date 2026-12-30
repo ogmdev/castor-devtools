@@ -405,23 +405,11 @@ final readonly class DockerCompose
     /**
      * @param  list<string>  $command
      * @param  array<string, string>  $environment
-     *
-     * @throws CommandFailedException when $suppressCastorError is true and the command exits with a non-zero code
      */
-    public function runOneOffCommandInService(string $service, array $command, array $environment = [], bool $suppressCastorError = false): void
+    public function runOneOffCommandInService(string $service, array $command, array $environment = []): void
     {
-        if (! $suppressCastorError) {
-            $this->prepareOneOffCommand();
-            run($this->buildRunCommand($service, $command, $environment));
-
-            return;
-        }
-
-        $exitCode = $this->exitCodeOfOneOffCommandInService($service, $command, $environment);
-
-        if ($exitCode !== 0) {
-            throw new CommandFailedException($exitCode);
-        }
+        $this->prepareOneOffCommand();
+        run($this->buildRunCommand($service, $command, $environment));
     }
 
     /**

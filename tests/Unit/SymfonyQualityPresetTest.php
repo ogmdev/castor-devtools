@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use Ogmdev\CastorDevtools\Checkout;
-use Ogmdev\CastorDevtools\CommandFailedException;
 use Ogmdev\CastorDevtools\DockerCompose;
 use Ogmdev\CastorDevtools\PhpStan;
 use Ogmdev\CastorDevtools\Rector;
@@ -26,12 +25,10 @@ function presetFailingOn(string $tool, array &$ran): SymfonyQualityPreset
 
     return new SymfonyQualityPreset(
         new PhpStan($docker, project: $project),
-        function (array $command) use ($tool, &$ran): void {
+        function (array $command) use ($tool, &$ran): int {
             $ran[] = $command;
 
-            if ($command[0] === $tool) {
-                throw new CommandFailedException(2);
-            }
+            return $command[0] === $tool ? 2 : 0;
         },
         new SymfonyStyle(new ArrayInput([]), new BufferedOutput),
         new Rector($docker, project: $project),

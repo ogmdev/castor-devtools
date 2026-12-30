@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Ogmdev\CastorDevtools\CommandFailedException;
 use Ogmdev\CastorDevtools\QualityGate;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
@@ -22,10 +21,10 @@ test('a failing step, thrown or returned, does not hide the steps after it', fun
     $output = new BufferedOutput;
     $ran = [];
     $steps = [
-        'PHPStan' => function () use (&$ran): never {
+        'PHPStan' => function () use (&$ran): int {
             $ran[] = 'PHPStan';
 
-            throw new CommandFailedException(2);
+            return 2;
         },
         'Rector' => function () use (&$ran): void {
             $ran[] = 'Rector';

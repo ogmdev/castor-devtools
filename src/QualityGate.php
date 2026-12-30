@@ -69,8 +69,6 @@ final readonly class QualityGate
     {
         try {
             $result = $step();
-        } catch (CommandFailedException $commandFailedException) {
-            return $commandFailedException->exitCode;
         } catch (ProcessFailedException $processFailedException) {
             return $processFailedException->getProcess()->getExitCode() ?? 1;
         } catch (RuntimeException $runtimeException) {
