@@ -5,6 +5,7 @@ printf '%s\n' "$*" >> "$FAKE_DOCKER_CALLS"
 case "$*" in
     'info '*SystemTime*) echo 2026-12-29T21:10:00.000000000Z ;;
     'info '*) echo 27.0.0 ;;
+    'context inspect '*) echo unix:///var/run/docker.sock ;;
     'compose config --services') echo worker ;;
     *'config --services')
         if [ -f profile.error ]; then

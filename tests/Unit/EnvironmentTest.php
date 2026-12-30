@@ -226,3 +226,32 @@ test('a workstation without mkcert is told the authority was not checked, not th
         ->and($findings[0]->severity)->toBe(FindingSeverity::Unknown)
         ->and($findings[0]->remedy)->toContain('mkcert is required')->not()->toContain('mkcert -install');
 });
+
+test('the doctor names the host process that will keep a stopped ingress from starting', function (): void {
+    $findings = environment()->ingressPortFindings([8000 => 'php (pid 99691)']);
+
+    expect(environment()->ingressPortFindings([]))->toBe([])
+        ->and($findings)->toHaveCount(1)
+        ->and($findings[0]->severity)->toBe(FindingSeverity::Blocking)
+        ->and($findings[0]->detail)->toContain('port 8000 is held by php (pid 99691)')
+        ->and($findings[0]->remedy)->toContain('"castor docker:start"');
+});
+
+test('the doctor says the ingress ports are not checked when docker cannot list who publishes them', function (): void {
+    [$unchecked] = environment()->ingressPortFindings([], [8000, 8443]);
+
+    expect($unchecked->severity)->toBe(FindingSeverity::Unknown)
+        ->and($unchecked->detail)->toContain('not checked', 'port 8000 or 8443')
+        ->and($unchecked->remedy)->toContain('"docker ps"', '"castor dev:doctor"');
+});
+
+test('the doctor says the ingress ports are not checked when the docker engine runs on another machine', function (): void {
+    [$elsewhere] = environment()->engineElsewhereFindings('ssh://devbox');
+    [$unlocated] = environment()->engineElsewhereFindings(null);
+
+    expect(environment()->engineElsewhereFindings('unix:///var/run/docker.sock'))->toBe([])
+        ->and($elsewhere->severity)->toBe(FindingSeverity::Unknown)
+        ->and($elsewhere->detail)->toContain('not checked', 'ssh://devbox')
+        ->and($unlocated->severity)->toBe(FindingSeverity::Unknown)
+        ->and($unlocated->detail)->toContain('not checked');
+});

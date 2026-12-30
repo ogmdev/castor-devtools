@@ -292,14 +292,84 @@ final readonly class Environment
             return [Finding::ok('Local ingress', sprintf('running, dashboard on %s.', Ingress::DashboardUrl))];
         }
 
+        $publishedByPort = $this->ingress->publishedByPort();
+        $engineAddress = $this->ingress->engineAddress();
+
+        return [
+            new Finding(
+                subject: 'Local ingress',
+                severity: FindingSeverity::Blocking,
+                detail: sprintf('the shared Traefik is stopped: nothing answers on ports %d and %d.', Ingress::HttpPort, Ingress::HttpsPort),
+                remedy: sprintf('Start it with "%s".', $this->project->task(TaskKey::Start)),
+                effort: 'one command, a few seconds',
+                documentationUrl: $this->project->troubleshootingDocumentationUrl,
+            ),
+            ...$this->ingressPortFindings($this->ingress->hostPortListeners($publishedByPort, $engineAddress), array_keys($publishedByPort, null, true)),
+            ...$this->engineElsewhereFindings($engineAddress),
+        ];
+    }
+
+    /**
+     * @return list<Finding>
+     */
+    public function engineElsewhereFindings(?string $engineAddress): array
+    {
+        if (Ingress::isEngineOnThisMachine($engineAddress)) {
+            return [];
+        }
+
         return [new Finding(
-            subject: 'Local ingress',
-            severity: FindingSeverity::Blocking,
-            detail: sprintf('the shared Traefik is stopped: nothing answers on ports %d and %d.', Ingress::HttpPort, Ingress::HttpsPort),
-            remedy: sprintf('Start it with "%s".', $this->project->task(TaskKey::Start)),
-            effort: 'one command, a few seconds',
+            subject: 'Ingress ports',
+            severity: FindingSeverity::Unknown,
+            detail: $engineAddress === null
+                ? 'not checked: Docker does not say which machine its engine runs on.'
+                : sprintf('not checked: the Docker engine answers on %s, and the ports of another machine cannot be read from here.', $engineAddress),
+            remedy: $engineAddress === null
+                ? 'Run "docker context inspect" to read why.'
+                : sprintf('If "%s" fails on a port, look for the process that holds it on that machine.', $this->project->task(TaskKey::Start)),
+            effort: 'a minute',
             documentationUrl: $this->project->troubleshootingDocumentationUrl,
         )];
+    }
+
+    /**
+     * @param  array<int, string>  $listenersByPort
+     * @param  list<int>  $portsDockerCouldNotRead
+     * @return list<Finding>
+     */
+    public function ingressPortFindings(array $listenersByPort, array $portsDockerCouldNotRead = []): array
+    {
+        $findings = [];
+
+        if ($listenersByPort !== []) {
+            $held = array_map(
+                static fn (int $port, string $listener): string => sprintf('port %d is held by %s', $port, $listener === '' ? 'a process that could not be named' : $listener),
+                array_keys($listenersByPort),
+                $listenersByPort,
+            );
+
+            $findings[] = new Finding(
+                subject: 'Ingress ports',
+                severity: FindingSeverity::Blocking,
+                detail: sprintf('a process of this machine already listens on the ports of the ingress: %s.', implode('; ', $held)),
+                remedy: sprintf('Stop that process, then run "%s".', $this->project->task(TaskKey::Start)),
+                effort: 'a minute',
+                documentationUrl: $this->project->troubleshootingDocumentationUrl,
+            );
+        }
+
+        if ($portsDockerCouldNotRead !== []) {
+            $findings[] = new Finding(
+                subject: 'Ingress ports',
+                severity: FindingSeverity::Unknown,
+                detail: sprintf('not checked: "docker ps" failed, so nothing tells a process holding port %s from a container.', implode(' or ', $portsDockerCouldNotRead)),
+                remedy: sprintf('Run "docker ps" to read why it fails, then "%s" again.', $this->project->task(TaskKey::Doctor)),
+                effort: 'a minute',
+                documentationUrl: $this->project->troubleshootingDocumentationUrl,
+            );
+        }
+
+        return $findings;
     }
 
     /**

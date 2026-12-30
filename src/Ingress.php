@@ -362,6 +362,158 @@ final readonly class Ingress
         ];
     }
 
+    /**
+     * @return list<string>
+     */
+    public function buildEngineAddressCommand(): array
+    {
+        return ['docker', 'context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'];
+    }
+
+    public function engineAddress(): ?string
+    {
+        $process = run($this->buildEngineAddressCommand(), context()->withAllowFailure()->withQuiet()->withVerboseArguments());
+        $address = trim($process->getOutput());
+
+        return $process->getExitCode() === 0 && $address !== '' ? $address : null;
+    }
+
+    public static function isEngineOnThisMachine(?string $engineAddress): bool
+    {
+        return $engineAddress !== null && preg_match('#^(?:(?:unix|npipe|fd)://|(?:tcp|https?)://(?:localhost|127(?:\.\d+){3}|\[::1])(?:[:/]|$))#', $engineAddress) === 1;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function buildSsListenerCommand(int $port): array
+    {
+        return ['ss', '-Hltnp', sprintf('( sport = :%d )', $port)];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function buildLsofListenerCommand(int $port): array
+    {
+        return ['lsof', '-nP', '-iTCP:'.$port, '-sTCP:LISTEN', '-Fpcn'];
+    }
+
+    public function parseSsListener(string $output, string $ingressAddress): ?string
+    {
+        foreach (explode("\n", $output) as $line) {
+            if (preg_match('/(?:^|\s)(?<address>\S+):\d+\s/', $line, $socket) !== 1 || ! self::occupies($socket['address'], $ingressAddress)) {
+                continue;
+            }
+
+            return preg_match('/users:\(\("(?<name>[^"]+)",pid=(?<pid>\d+)/', $line, $listener) === 1
+                ? sprintf('%s (pid %s)', $listener['name'], $listener['pid'])
+                : '';
+        }
+
+        return null;
+    }
+
+    public function parseLsofListener(string $output, string $ingressAddress): ?string
+    {
+        $pid = '';
+        $name = '';
+        $holderOfEveryAddress = null;
+
+        foreach (explode("\n", $output) as $line) {
+            $value = trim(substr($line, 1));
+
+            match (substr($line, 0, 1)) {
+                'p' => $pid = $value,
+                'c' => $name = $value,
+                default => null,
+            };
+
+            if (preg_match('/^n(?<address>.+):\d+$/', $line, $socket) !== 1 || ! self::occupies($socket['address'], $ingressAddress)) {
+                continue;
+            }
+
+            if ($socket['address'] !== '*') {
+                return sprintf('%s (pid %s)', $name, $pid);
+            }
+
+            $holderOfEveryAddress ??= sprintf('%s (pid %s)', $name, $pid);
+        }
+
+        return $holderOfEveryAddress;
+    }
+
+    /**
+     * @param  array<int, string|null>  $publishedByPort
+     * @return list<int>
+     */
+    public function portsNoContainerPublishes(array $publishedByPort): array
+    {
+        return array_keys(array_filter($publishedByPort, static fn (?string $published): bool => $published !== null && trim($published) === ''));
+    }
+
+    /**
+     * @param  array<int, string>  $listenersByPort
+     */
+    public function hostPortConflictMessage(array $listenersByPort): ?string
+    {
+        if ($listenersByPort === []) {
+            return null;
+        }
+
+        $lines = [];
+
+        foreach ($listenersByPort as $port => $listener) {
+            $lines[] = $listener === ''
+                ? sprintf('- port %1$d is held by a process that could not be named: find it with "sudo lsof -nP -iTCP:%1$d -sTCP:LISTEN" on macOS or "sudo ss -ltnp \'sport = :%1$d\'" on Linux', $port)
+                : sprintf('- port %d is held by %s', $port, $listener);
+        }
+
+        return implode(PHP_EOL, [
+            sprintf('The local ingress needs %s, shared by every project, and a process of this machine already listens there:', $this->publishedPorts()),
+            ...$lines,
+            'Stop it, then start again.',
+        ]);
+    }
+
+    /**
+     * @return array<int, string|null>
+     */
+    public function publishedByPort(): array
+    {
+        $publishedByPort = [];
+
+        foreach ($this->hostPorts() as $port) {
+            $process = run($this->buildPortHoldersCommand($port), context()->withAllowFailure()->withQuiet());
+            $publishedByPort[$port] = ($process->getExitCode() ?? 1) === 0 ? $process->getOutput() : null;
+        }
+
+        return $publishedByPort;
+    }
+
+    /**
+     * @param  array<int, string|null>  $publishedByPort
+     * @return array<int, string>
+     */
+    public function hostPortListeners(array $publishedByPort, ?string $engineAddress): array
+    {
+        if (! self::isEngineOnThisMachine($engineAddress)) {
+            return [];
+        }
+
+        $listenersByPort = [];
+
+        foreach ($this->portsNoContainerPublishes($publishedByPort) as $port) {
+            $listener = $this->portListener($port);
+
+            if ($listener !== null) {
+                $listenersByPort[$port] = $listener;
+            }
+        }
+
+        return $listenersByPort;
+    }
+
     public function failureMessage(int $exitCode, string $errorOutput): string
     {
         if (str_contains($errorOutput, 'port is already allocated') || str_contains($errorOutput, 'address already in use')) {
@@ -499,18 +651,103 @@ final readonly class Ingress
 
     private function ensurePortsAreFree(): void
     {
-        $holdersByPort = [];
+        $publishedByPort = $this->publishedByPort();
+        $holdersByPort = array_map(fn (?string $published): array => $this->parsePortHolders($published ?? ''), $publishedByPort);
 
-        foreach ($this->hostPorts() as $port) {
-            $process = run($this->buildPortHoldersCommand($port), context()->withAllowFailure()->withQuiet());
-            $holdersByPort[$port] = ($process->getExitCode() ?? 1) === 0 ? $this->parsePortHolders($process->getOutput()) : [];
-        }
-
-        $message = $this->portConflictMessage($holdersByPort);
+        $message = $this->portConflictMessage($holdersByPort)
+            ?? $this->hostPortConflictMessage($this->hostPortListeners($publishedByPort, $this->engineAddress()));
 
         if ($message !== null) {
             throw new RuntimeException($message);
         }
+    }
+
+    private function publishedAddress(int $port): string
+    {
+        return $port === self::LanHttpsPort ? self::EveryInterface : $this->listenIp;
+    }
+
+    private static function occupies(string $listeningAddress, string $ingressAddress): bool
+    {
+        $listeningAddress = (string) preg_replace('/^::ffff:/', '', trim($listeningAddress, '[]'));
+
+        return match (true) {
+            in_array($listeningAddress, ['*', self::EveryInterface], true) => true,
+            $ingressAddress === self::EveryInterface => ! str_contains($listeningAddress, ':'),
+            default => $listeningAddress === trim($ingressAddress, '[]'),
+        };
+    }
+
+    public static function isTaken(string $address, int $port): bool
+    {
+        $listener = self::listenerOrError(sprintf('%s:%d', $address, $port));
+
+        if (is_string($listener)) {
+            return self::meansAddressInUse($listener, self::addressInUseErrorOfThisSystem());
+        }
+
+        fclose($listener);
+
+        return false;
+    }
+
+    public static function meansAddressInUse(string $error, ?string $addressInUseErrorOfThisSystem): bool
+    {
+        return $error !== '' && $error === $addressInUseErrorOfThisSystem;
+    }
+
+    private static function addressInUseErrorOfThisSystem(): ?string
+    {
+        $listener = self::listenerOrError(self::Loopback.':0');
+
+        if (is_string($listener)) {
+            return null;
+        }
+
+        $error = self::listenerOrError((string) stream_socket_get_name($listener, false));
+        fclose($listener);
+
+        return is_string($error) ? $error : null;
+    }
+
+    /**
+     * @return resource|string
+     */
+    private static function listenerOrError(string $socketAddress)
+    {
+        set_error_handler(static fn (): bool => true);
+
+        try {
+            $listener = stream_socket_server('tcp://'.$socketAddress, $errorCode, $errorMessage);
+        } finally {
+            restore_error_handler();
+        }
+
+        return $listener === false ? (string) $errorMessage : $listener;
+    }
+
+    private function portListener(int $port): ?string
+    {
+        return self::isTaken($this->publishedAddress($port), $port) ? $this->listenerName($port) ?? '' : null;
+    }
+
+    private function listenerName(int $port): ?string
+    {
+        $context = context()->withAllowFailure()->withQuiet()->withPty(false)->withVerboseArguments();
+
+        if (Shell::hasBinary('ss')) {
+            $process = run($this->buildSsListenerCommand($port), $context);
+
+            if ($process->getExitCode() === 0) {
+                return $this->parseSsListener($process->getOutput(), $this->publishedAddress($port));
+            }
+        }
+
+        if (Shell::hasBinary('lsof')) {
+            return $this->parseLsofListener(run($this->buildLsofListenerCommand($port), $context)->getOutput(), $this->publishedAddress($port));
+        }
+
+        return null;
     }
 
     private function ensureNetwork(): void
