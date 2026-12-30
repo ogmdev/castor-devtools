@@ -84,6 +84,8 @@ function castor(string ...$arguments): CastorRun
         'CASTOR_CACHE_DIR' => $project.'/.castor/cache',
         'CASTOR_GENERATE_STUBS' => '0',
         'CASTOR_DISABLE_VERSION_CHECK' => '1',
+        'LOCAL_INGRESS_DATA_DIR' => $project.'/local-ingress',
+        'COLUMNS' => '96',
     ], timeout: 120);
     $process->run();
 
@@ -193,4 +195,42 @@ test('worktree:init runs the worktree setup, which refuses the main checkout', f
 
     expect($run->exitCode)->toBe(1)
         ->and($run->saysWhateverTheLineWrap('is the main checkout, there is nothing to prepare'))->toBeTrue();
+});
+
+test('dev:doctor names the consumer that crashes between two restarts, even when a container vanishes while it reads them', function (): void {
+    $doctor = castor('dev:doctor');
+
+    expect($doctor->exitCode)->toBe(1)
+        ->and($doctor->output)->toContain('worker keeps restarting.', '"castor docker:logs --service=worker"')
+        ->and($doctor->output)->not()->toContain('php exited')
+        ->and($doctor->dockerCalls)->toContain('inspect id-php id-worker id-of-a-run-that-just-ended');
+});
+
+test('dev:doctor blocks on a configuration compose refuses, and shows the error', function (): void {
+    $composeError = castorProject().'/compose.error';
+    file_put_contents($composeError, 'time="2026-12-29T21:00:00Z" level=warning msg="a warning"'.PHP_EOL.'required variable APP_IMAGE is missing a value'.PHP_EOL);
+
+    try {
+        $doctor = castor('dev:doctor');
+    } finally {
+        unlink($composeError);
+    }
+
+    expect($doctor->exitCode)->toBe(1)
+        ->and($doctor->output)->toContain('docker compose refuses the project: its containers cannot be started.', 'required variable APP_IMAGE is missing a value')
+        ->and($doctor->output)->not()->toContain('a warning');
+});
+
+test('dev:doctor still checks the stack when compose only refuses a service behind a profile, and names what it leaves out', function (): void {
+    $profileError = castorProject().'/profile.error';
+    file_put_contents($profileError, 'service "tools" has neither an image nor a build context specified'.PHP_EOL);
+
+    try {
+        $doctor = castor('dev:doctor');
+    } finally {
+        unlink($profileError);
+    }
+
+    expect($doctor->output)->toContain('worker keeps restarting.', 'not checked: php.', 'service "tools" has neither an image nor a build context specified')
+        ->and($doctor->output)->not()->toContain('docker compose refuses the project');
 });

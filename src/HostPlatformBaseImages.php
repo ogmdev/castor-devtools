@@ -221,9 +221,21 @@ final readonly class HostPlatformBaseImages
             return [];
         }
 
+        $composeConfig = $this->output($this->docker->buildConfigCommand());
+
+        if ($composeConfig === '') {
+            return [new Finding(
+                subject: 'Image platform',
+                severity: FindingSeverity::Unknown,
+                detail: 'not checked: docker compose does not print its configuration. This is not an extra problem.',
+                remedy: sprintf('Come back to this point after the fix under "Project containers", with "%s".', $this->docker->project()->task(TaskKey::Doctor)),
+                documentationUrl: $this->docker->project()->troubleshootingDocumentationUrl,
+            )];
+        }
+
         $imagePlatforms = [];
 
-        foreach ($this->docker->builtImagesByService($this->output($this->docker->buildConfigCommand())) as $image) {
+        foreach ($this->docker->builtImagesByService($composeConfig) as $image) {
             $imagePlatforms[$image] ??= $this->output($this->buildImagePlatformCommand($image));
         }
 

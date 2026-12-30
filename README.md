@@ -276,7 +276,7 @@ services:
       start_interval: 1s
 ```
 
-The image's healthcheck, the official one or the one a symfony-docker Dockerfile declares, queries Caddy's admin endpoint on port 2019. A Messenger worker built from that image runs `messenger:consume` and no Caddy, so the check fails: the container turns `unhealthy` and `docker compose up --wait` exits with 1. The doctor checks only the containers the ingress routes, so it does not report it. Turn the healthcheck off on every service built from the image that does not start FrankenPHP's server, whether it overrides `command` or `entrypoint`, and keep the ingress labels off those services: without a healthcheck, Traefik would route requests to them.
+The image's healthcheck, the official one or the one a symfony-docker Dockerfile declares, queries Caddy's admin endpoint on port 2019. A Messenger worker built from that image runs `messenger:consume` and no Caddy, so the check fails: the container turns `unhealthy` and `docker compose up --wait` exits with 1. The doctor reports it. Turn the healthcheck off on every service built from the image that does not start FrankenPHP's server, whether it overrides `command` or `entrypoint`, and keep the ingress labels off those services: without a healthcheck, Traefik would route requests to them.
 
 ```yaml
 services:
@@ -334,7 +334,7 @@ function doctor(): int
 
 `Doctor::run()` walks through the checks, draws an elephant that leaves one footprint per check (coloured by its result) in an interactive terminal, then prints only what needs a gesture: the finding, the fix, the time it takes and the documentation. It changes nothing on the stack, and returns `1` when something blocks.
 
-The generic checks come first: local subdomains, TLS certificates and whether the system trusts the authority that signed them, Docker, the platform of the built images, the local ingress and the stack vhosts, where a page that is a PHP fatal error blocks even behind a 200, and so does a stack none of whose subdomains has a container behind the ingress. A project adds its own after them, or replaces them, in a `dev:doctor` task of its own, which replaces the [standard one](#standard-tasks):
+The generic checks come first: local subdomains, TLS certificates and whether the system trusts the authority that signed them, Docker, the platform of the built images, a configuration Compose refuses, the containers of the project that keep restarting, exited on an error, did not start or fail their healthcheck, the local ingress and the stack vhosts, where a page that is a PHP fatal error blocks even behind a 200, and so does a stack none of whose subdomains has a container behind the ingress. A project adds its own after them, or replaces them, in a `dev:doctor` task of its own, which replaces the [standard one](#standard-tasks):
 
 ```php
 (new Doctor(steps: [

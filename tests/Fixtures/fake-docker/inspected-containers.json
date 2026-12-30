@@ -1,0 +1,16 @@
+[
+    {
+        "Id": "id-php",
+        "RestartCount": 0,
+        "State": {"Status": "exited", "ExitCode": 1, "OOMKilled": false, "Error": "", "StartedAt": "2026-12-29T21:00:00Z", "FinishedAt": "2026-12-29T21:05:00Z"},
+        "HostConfig": {"RestartPolicy": {"Name": "no"}},
+        "Config": {"Labels": {"com.docker.compose.service": "php", "com.docker.compose.oneoff": "False"}}
+    },
+    {
+        "Id": "id-worker",
+        "RestartCount": 4,
+        "State": {"Status": "running", "ExitCode": 0, "OOMKilled": false, "Error": "", "StartedAt": "2026-12-29T21:09:01Z", "FinishedAt": "2026-12-29T21:09:00Z"},
+        "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}},
+        "Config": {"Labels": {"com.docker.compose.service": "worker", "com.docker.compose.oneoff": "False"}}
+    }
+]

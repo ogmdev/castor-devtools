@@ -3,7 +3,28 @@
 printf '%s\n' "$*" >> "$FAKE_DOCKER_CALLS"
 
 case "$*" in
+    'info '*SystemTime*) echo 2026-12-29T21:10:00.000000000Z ;;
     'info '*) echo 27.0.0 ;;
-    *'config --services') printf 'worker\nphp\n' ;;
+    'compose config --services') echo worker ;;
+    *'config --services')
+        if [ -f profile.error ]; then
+            cat profile.error >&2
+            exit 1
+        fi
+        printf 'worker\nphp\n'
+        ;;
     *' ps --services --status running '*) for service; do :; done; echo "$service" ;;
+    'compose config --quiet')
+        if [ -f compose.error ]; then
+            cat compose.error >&2
+            exit 1
+        fi
+        ;;
+    'compose ps --all --quiet') printf 'id-php\nid-worker\nid-of-a-run-that-just-ended\n' ;;
+    'inspect id-'*)
+        cat "$(dirname "$0")/inspected-containers.json"
+        echo 'error: no such object: id-of-a-run-that-just-ended' >&2
+        exit 1
+        ;;
+    'events --since=0 --until=2026-12-29T21:10:00.000000000Z '*) cat "$(dirname "$0")/held-events.txt" ;;
 esac

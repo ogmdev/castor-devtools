@@ -65,6 +65,7 @@ final readonly class Doctor
             'TLS certificates' => fn (): array => [...$this->environment->tlsFindings(), ...$this->environment->certificateAuthorityFindings()],
             'Docker' => fn (): array => $this->dockerFindings(),
             'Image platform' => fn (): array => new HostPlatformBaseImages($this->docker)->findings(),
+            'Project containers' => fn (): array => new ProjectContainers($this->docker)->findings(),
             'Local ingress' => fn (): array => $this->environment->ingressFindings(),
             'Ingress routes' => fn (): array => $this->environment->routingFindings(),
             'Stack vhosts' => fn (): array => $this->environment->vhostFindings(),
