@@ -235,24 +235,26 @@ test('a host process holding an ingress port is named before compose fails', fun
         ->and($ingress->hostPortConflictMessage([]))->toBeNull();
 });
 
-test('a process on an address the ingress does not publish is no conflict, and does not hide the one that is', function (string $listening, string $ingressAddress, bool $conflicts): void {
-    $ingress = new Ingress(dataDirectory: '/data');
-    $lsof = "p1\ncbystander\nf3\nn[2001:db8::1]:8000\np2\ncphp\nf4\nn{$listening}:8000\n";
-    $ss = "LISTEN 0 511 [2001:db8::1]:8000 [::]:* users:((\"bystander\",pid=1,fd=3))\nLISTEN 0 511 {$listening}:8000 0.0.0.0:* users:((\"php\",pid=2,fd=4))\n";
+test('a process on an address the ingress does not publish is no conflict, and does not hide the one that is', function (): void {
+    foreach ([
+        'the ipv6 loopback' => ['[::1]', Ingress::Loopback, false],
+        'the ipv6 loopback, port open to the local network' => ['[::1]', Ingress::EveryInterface, false],
+        'another address' => ['192.168.1.10', Ingress::Loopback, false],
+        'an ipv4 address, port open to the local network' => ['127.0.0.1', Ingress::EveryInterface, true],
+        'the address set for the workstation' => ['192.168.1.10', '192.168.1.10', true],
+        'the ipv4 loopback seen from an ipv6 socket' => ['[::ffff:127.0.0.1]', Ingress::Loopback, true],
+        'every interface' => ['*', Ingress::Loopback, true],
+        'every ipv4 interface' => ['0.0.0.0', Ingress::Loopback, true],
+        'every ipv6 interface and no ipv4 one' => ['[::]', Ingress::Loopback, false],
+    ] as $case => [$listening, $ingressAddress, $conflicts]) {
+        $ingress = new Ingress(dataDirectory: '/data');
+        $lsof = "p1\ncbystander\nf3\nn[2001:db8::1]:8000\np2\ncphp\nf4\nn{$listening}:8000\n";
+        $ss = "LISTEN 0 511 [2001:db8::1]:8000 [::]:* users:((\"bystander\",pid=1,fd=3))\nLISTEN 0 511 {$listening}:8000 0.0.0.0:* users:((\"php\",pid=2,fd=4))\n";
 
-    expect($ingress->parseLsofListener($lsof, $ingressAddress))->toBe($conflicts ? 'php (pid 2)' : null)
-        ->and($ingress->parseSsListener($ss, $ingressAddress))->toBe($conflicts ? 'php (pid 2)' : null);
-})->with([
-    'the ipv6 loopback' => ['[::1]', Ingress::Loopback, false],
-    'the ipv6 loopback, port open to the local network' => ['[::1]', Ingress::EveryInterface, false],
-    'another address' => ['192.168.1.10', Ingress::Loopback, false],
-    'an ipv4 address, port open to the local network' => ['127.0.0.1', Ingress::EveryInterface, true],
-    'the address set for the workstation' => ['192.168.1.10', '192.168.1.10', true],
-    'the ipv4 loopback seen from an ipv6 socket' => ['[::ffff:127.0.0.1]', Ingress::Loopback, true],
-    'every interface' => ['*', Ingress::Loopback, true],
-    'every ipv4 interface' => ['0.0.0.0', Ingress::Loopback, true],
-    'every ipv6 interface and no ipv4 one' => ['[::]', Ingress::Loopback, false],
-]);
+        expect($ingress->parseLsofListener($lsof, $ingressAddress))->toBe($conflicts ? 'php (pid 2)' : null, $case)
+            ->and($ingress->parseSsListener($ss, $ingressAddress))->toBe($conflicts ? 'php (pid 2)' : null, $case);
+    }
+});
 
 test('a port is taken only when the ingress could not listen on its address, whoever holds it', function (): void {
     $listener = stream_socket_server('tcp://127.0.0.1:0');
@@ -267,17 +269,19 @@ test('a port is taken only when the ingress could not listen on its address, who
     expect(Ingress::isTaken(Ingress::Loopback, $port))->toBeFalse();
 });
 
-test('a taken port is recognised under a libc that words the error its own way, and no other error passes for it', function (string $addressInUse, string $addressOfAnotherMachine): void {
-    expect(Ingress::meansAddressInUse($addressInUse, $addressInUse))->toBeTrue()
-        ->and(Ingress::meansAddressInUse($addressOfAnotherMachine, $addressInUse))->toBeFalse()
-        ->and(Ingress::meansAddressInUse('Permission denied', $addressInUse))->toBeFalse()
-        ->and(Ingress::meansAddressInUse('', $addressInUse))->toBeFalse()
-        ->and(Ingress::meansAddressInUse($addressInUse, null))->toBeFalse();
-})->with([
-    'macOS' => ['Address already in use', "Can't assign requested address"],
-    'glibc' => ['Address already in use', 'Cannot assign requested address'],
-    'musl' => ['Address in use', 'Address not available'],
-]);
+test('a taken port is recognised under a libc that words the error its own way, and no other error passes for it', function (): void {
+    foreach ([
+        'macOS' => ['Address already in use', "Can't assign requested address"],
+        'glibc' => ['Address already in use', 'Cannot assign requested address'],
+        'musl' => ['Address in use', 'Address not available'],
+    ] as $case => [$addressInUse, $addressOfAnotherMachine]) {
+        expect(Ingress::meansAddressInUse($addressInUse, $addressInUse))->toBeTrue($case)
+            ->and(Ingress::meansAddressInUse($addressOfAnotherMachine, $addressInUse))->toBeFalse($case)
+            ->and(Ingress::meansAddressInUse('Permission denied', $addressInUse))->toBeFalse($case)
+            ->and(Ingress::meansAddressInUse('', $addressInUse))->toBeFalse($case)
+            ->and(Ingress::meansAddressInUse($addressInUse, null))->toBeFalse($case);
+    }
+});
 
 test('a port any container publishes, the ingress included, or that docker could not read, is not probed on the host', function (): void {
     $published = [8000 => "local-ingress-traefik-1\tlocal-ingress\ttraefik\n", 8443 => "\n", 8444 => null];
@@ -285,25 +289,27 @@ test('a port any container publishes, the ingress included, or that docker could
     expect((new Ingress(dataDirectory: '/data'))->portsNoContainerPublishes($published))->toBe([8443]);
 });
 
-test('the ports of this machine say nothing of an engine that runs on another one, where a tunnel to the ingress would pass for a conflict', function (?string $engineAddress, bool $onThisMachine): void {
-    $listener = stream_socket_server('tcp://127.0.0.1:0');
-    assert($listener !== false);
-    $port = (int) substr((string) strrchr((string) stream_socket_get_name($listener, false), ':'), 1);
+test('the ports of this machine say nothing of an engine that runs on another one, where a tunnel to the ingress would pass for a conflict', function (): void {
+    foreach ([
+        'the socket of the engine' => ['unix:///var/run/docker.sock', true],
+        'the pipe of Docker Desktop' => ['npipe:////./pipe/docker_engine', true],
+        'a port of this machine' => ['tcp://127.0.0.1:2375', true],
+        'a port of this machine, by name' => ['tcp://localhost:2375', true],
+        'a machine reached over ssh' => ['ssh://me@devbox', false],
+        'a machine reached over tcp' => ['tcp://192.168.1.20:2376', false],
+        'a machine whose name starts like this one' => ['tcp://localhost.example.com:2376', false],
+        'an engine docker does not locate' => [null, false],
+    ] as $case => [$engineAddress, $onThisMachine]) {
+        $listener = stream_socket_server('tcp://127.0.0.1:0');
+        assert($listener !== false);
+        $port = (int) substr((string) strrchr((string) stream_socket_get_name($listener, false), ':'), 1);
 
-    expect(Ingress::isEngineOnThisMachine($engineAddress))->toBe($onThisMachine);
+        expect(Ingress::isEngineOnThisMachine($engineAddress))->toBe($onThisMachine, $case);
 
-    if (! $onThisMachine) {
-        expect((new Ingress(dataDirectory: '/data', listenIp: Ingress::Loopback))->hostPortListeners([$port => ''], $engineAddress))->toBe([]);
+        if (! $onThisMachine) {
+            expect((new Ingress(dataDirectory: '/data', listenIp: Ingress::Loopback))->hostPortListeners([$port => ''], $engineAddress))->toBe([], $case);
+        }
+
+        fclose($listener);
     }
-
-    fclose($listener);
-})->with([
-    'the socket of the engine' => ['unix:///var/run/docker.sock', true],
-    'the pipe of Docker Desktop' => ['npipe:////./pipe/docker_engine', true],
-    'a port of this machine' => ['tcp://127.0.0.1:2375', true],
-    'a port of this machine, by name' => ['tcp://localhost:2375', true],
-    'a machine reached over ssh' => ['ssh://me@devbox', false],
-    'a machine reached over tcp' => ['tcp://192.168.1.20:2376', false],
-    'a machine whose name starts like this one' => ['tcp://localhost.example.com:2376', false],
-    'an engine docker does not locate' => [null, false],
-]);
+});
