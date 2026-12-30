@@ -23,7 +23,7 @@ final readonly class Rector
      */
     public function run(array $arguments = []): int
     {
-        return $this->docker->exitCodeOfOneOffCommandInService($this->docker->project->phpService, $this->buildCommand($arguments));
+        return $this->docker->exitCodeOfOneOffCommandInService($this->docker->project->phpService, $this->buildCommand($arguments), passTerminalSize: true);
     }
 
     public function runOnStagedPhpFiles(bool $dryRun = false): int

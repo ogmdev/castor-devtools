@@ -17,7 +17,7 @@ final readonly class Pint
     {
         io()->note($this->git->describeWorkingTree());
 
-        return $this->docker->exitCodeOfOneOffCommandInService($this->docker->project->phpService, $this->buildCommand($arguments));
+        return $this->docker->exitCodeOfOneOffCommandInService($this->docker->project->phpService, $this->buildCommand($arguments), passTerminalSize: true);
     }
 
     /**

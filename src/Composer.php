@@ -8,6 +8,8 @@ final readonly class Composer
 {
     private const array CommandsThatChangeVendor = ['install', 'update', 'upgrade', 'require', 'remove', 'rm', 'uninstall', 'reinstall', 'dump-autoload', 'dumpautoload'];
 
+    private const array CommandsThatRunNoProjectScript = ['audit', 'check-platform-reqs', 'depends', 'fund', 'info', 'licenses', 'list', 'outdated', 'prohibits', 'search', 'show', 'suggests', 'why', 'why-not'];
+
     private const array OptionsThatChangeNothing = ['--dry-run', '--no-install', '--no-update', '--help', '-h'];
 
     private const array GlobalOptionsFollowedByTheirValue = ['--working-dir', '-d'];
@@ -19,7 +21,7 @@ final readonly class Composer
      */
     public function runComposerCommand(array $arguments): void
     {
-        $this->docker->runOneOffCommandInService($this->docker->project->phpService, ['composer', ...$arguments]);
+        $this->docker->runOneOffCommandInService($this->docker->project->phpService, ['composer', ...$arguments], passTerminalSize: $this->runsNoProjectScript($arguments));
     }
 
     /**
@@ -44,6 +46,14 @@ final readonly class Composer
         return $commandOrItsPrefix !== null
             && array_intersect($arguments, self::OptionsThatChangeNothing) === []
             && array_any(self::CommandsThatChangeVendor, static fn (string $command): bool => str_starts_with($command, $commandOrItsPrefix));
+    }
+
+    /**
+     * @param  list<string>  $arguments
+     */
+    public function runsNoProjectScript(array $arguments): bool
+    {
+        return in_array($this->commandOrItsPrefix($arguments), self::CommandsThatRunNoProjectScript, true);
     }
 
     /**

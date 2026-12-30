@@ -6,6 +6,7 @@ namespace Ogmdev\CastorDevtools;
 
 use RuntimeException;
 use Symfony\Component\Console\Formatter\OutputFormatter;
+use Symfony\Component\Console\Terminal;
 
 use function Castor\capture;
 use function Castor\context;
@@ -317,7 +318,7 @@ final readonly class DockerCompose
      * @param  list<string>  $command
      * @param  array<string, string>  $environment
      */
-    public function runCommandInService(string $service, array $command, bool $tty = false, array $environment = []): void
+    public function runCommandInService(string $service, array $command, bool $tty = false, array $environment = [], bool $passTerminalSize = false): void
     {
         $this->ensureDockerDaemonIsRunning();
         $this->ensureServiceIsRunning($service);
@@ -328,7 +329,7 @@ final readonly class DockerCompose
             return;
         }
 
-        run($this->buildExecCommand($service, $command, false, $environment));
+        run($this->buildExecCommand($service, $command, false, $environment + $this->hostTerminalSizeEnvironment($passTerminalSize)));
     }
 
     /**
@@ -388,21 +389,52 @@ final readonly class DockerCompose
      * @param  list<string>  $command
      * @param  array<string, string>  $environment
      */
-    public function runOneOffCommandInService(string $service, array $command, array $environment = []): void
+    public function runOneOffCommandInService(string $service, array $command, array $environment = [], bool $passTerminalSize = false): void
     {
         $this->prepareOneOffCommand();
-        run($this->buildRunCommand($service, $command, $environment));
+        run($this->buildRunCommand($service, $command, $environment + $this->hostTerminalSizeEnvironment($passTerminalSize)));
     }
 
     /**
      * @param  list<string>  $command
      * @param  array<string, string>  $environment
      */
-    public function exitCodeOfOneOffCommandInService(string $service, array $command, array $environment = []): int
+    public function exitCodeOfOneOffCommandInService(string $service, array $command, array $environment = [], bool $passTerminalSize = false): int
     {
         $this->prepareOneOffCommand();
 
-        return exit_code($this->buildRunCommand($service, $command, $environment));
+        return exit_code($this->buildRunCommand($service, $command, $environment + $this->hostTerminalSizeEnvironment($passTerminalSize)));
+    }
+
+    /**
+     * @param  array{int, int}|null  $terminalSize
+     * @return array<string, string>
+     */
+    public function terminalSizeEnvironment(?array $terminalSize): array
+    {
+        return $terminalSize === null || min($terminalSize) < 1 ? [] : ['COLUMNS' => (string) $terminalSize[0], 'LINES' => (string) $terminalSize[1]];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function hostTerminalSizeEnvironment(bool $passTerminalSize): array
+    {
+        return $passTerminalSize ? $this->terminalSizeEnvironment($this->hostTerminalSize()) : [];
+    }
+
+    /**
+     * @return array{int, int}|null
+     */
+    private function hostTerminalSize(): ?array
+    {
+        if (! defined('STDOUT') || ! stream_isatty(STDOUT)) {
+            return null;
+        }
+
+        $terminal = new Terminal;
+
+        return [$terminal->getWidth(), $terminal->getHeight()];
     }
 
     /**

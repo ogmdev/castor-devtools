@@ -15,7 +15,7 @@ abstract readonly class Framework
      */
     public function runConsoleCommand(array $arguments, bool $tty = true): void
     {
-        $this->docker->runCommandInService($this->docker->project->phpService, [...$this->consoleCommand(), ...$arguments], $tty);
+        $this->docker->runCommandInService($this->docker->project->phpService, [...$this->consoleCommand(), ...$arguments], $tty, passTerminalSize: true);
     }
 
     /**

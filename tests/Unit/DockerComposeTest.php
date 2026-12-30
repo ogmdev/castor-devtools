@@ -59,6 +59,12 @@ test('exec keeps the tty for shells and passes environment variables', function 
         ->toBe(['docker', 'compose', 'exec', '-T', '-e', 'XDEBUG_MODE=off', 'php-app', 'php', '-v']);
 });
 
+test('the terminal size reaches the commands run without a tty, and nothing does without a terminal', function (): void {
+    expect(compose()->terminalSizeEnvironment([200, 50]))->toBe(['COLUMNS' => '200', 'LINES' => '50'])
+        ->and(compose()->terminalSizeEnvironment(null))->toBe([])
+        ->and(compose()->terminalSizeEnvironment([0, 0]))->toBe([]);
+});
+
 test('nginx reloads follow a restart of its php service or of the whole stack only', function (): void {
     expect(compose()->project->nginxServicesFor('php-app'))->toBe(['nginx'])
         ->and(compose()->project->nginxServicesFor('php-api'))->toBe(['nginx-api'])

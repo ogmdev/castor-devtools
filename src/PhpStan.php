@@ -20,7 +20,7 @@ final readonly class PhpStan
         io()->note($this->git->describeWorkingTree());
 
         foreach ($this->buildCommands() as $command) {
-            $exitCode = $this->docker->exitCodeOfOneOffCommandInService($this->docker->project->phpService, $command);
+            $exitCode = $this->docker->exitCodeOfOneOffCommandInService($this->docker->project->phpService, $command, passTerminalSize: true);
 
             if ($exitCode !== 0) {
                 return $exitCode;

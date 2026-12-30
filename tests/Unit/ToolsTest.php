@@ -50,6 +50,19 @@ test('only a composer command that rewrites vendor asks for a reload, under the 
         ->and($composer->changesVendor([]))->toBeFalse();
 });
 
+test('a composer command that may run a script of the project never gets the width of the workstation, its tests would depend on it', function (): void {
+    $composer = new Composer(mainCompose());
+
+    expect($composer->runsNoProjectScript(['show', '--outdated']))->toBeTrue()
+        ->and($composer->runsNoProjectScript(['audit']))->toBeTrue()
+        ->and($composer->runsNoProjectScript(['-d', 'packages/billing', 'outdated']))->toBeTrue()
+        ->and($composer->runsNoProjectScript(['test']))->toBeFalse()
+        ->and($composer->runsNoProjectScript(['check']))->toBeFalse()
+        ->and($composer->runsNoProjectScript(['run-script', 'test']))->toBeFalse()
+        ->and($composer->runsNoProjectScript(['install']))->toBeFalse()
+        ->and($composer->runsNoProjectScript([]))->toBeFalse();
+});
+
 test('the test run clears the config cache then runs the suite in parallel', function (): void {
     expect((new Laravel(mainCompose()))->buildTestCommands(['--filter=SomeTest']))->toBe([
         ['php', 'artisan', 'config:clear', '--ansi'],
