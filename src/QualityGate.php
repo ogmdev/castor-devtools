@@ -5,17 +5,14 @@ declare(strict_types=1);
 namespace Ogmdev\CastorDevtools;
 
 use LogicException;
-use RuntimeException;
 use Symfony\Component\Console\Style\SymfonyStyle;
-use Symfony\Component\Process\Exception\ProcessFailedException;
-use Symfony\Component\Process\Process;
 
 use function Castor\io;
 
 final readonly class QualityGate
 {
     /**
-     * @param  array<array-key, callable(): (int|bool|Process|null|void)>  $steps
+     * @param  array<array-key, callable(): int>  $steps
      */
     public function __construct(
         private array $steps,
@@ -63,27 +60,15 @@ final readonly class QualityGate
     }
 
     /**
-     * @param  callable(): (int|bool|Process|null|void)  $step
+     * @param  callable(): mixed  $step
      */
     private function exitCodeOf(callable $step, string $label): int
     {
-        try {
-            $result = $step();
-        } catch (ProcessFailedException $processFailedException) {
-            return $processFailedException->getProcess()->getExitCode() ?? 1;
-        } catch (RuntimeException $runtimeException) {
-            $this->output()->error($runtimeException->getMessage());
+        $exitCode = $step();
 
-            return 1;
-        }
-
-        return match (true) {
-            $result === null => 0,
-            is_int($result) => $result,
-            is_bool($result) => $result ? 0 : 1,
-            $result instanceof Process => $result->getExitCode() ?? 1,
-            default => throw new LogicException(sprintf('The quality step "%s" returned %s: return an exit code, a boolean, a Process or nothing.', $label, get_debug_type($result))),
-        };
+        return is_int($exitCode)
+            ? $exitCode
+            : throw new LogicException(sprintf('The quality step "%s" returned %s: return the exit code of what it ran.', $label, get_debug_type($exitCode)));
     }
 
     /**
